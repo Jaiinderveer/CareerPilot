@@ -58,6 +58,52 @@ def _one(value: Any) -> dict[str, Any] | None:
     return rows[0] if rows else None
 
 
+def _normalize_topic_result(value: Any) -> TopicResult:
+    if isinstance(value, TopicResult):
+        return value
+    if isinstance(value, (int, float)):
+        return TopicResult(
+            questions_asked=1,
+            average_score=float(value),
+            demonstrated_criteria=[],
+            missing_criteria=[],
+        )
+    if isinstance(value, dict):
+        normalized = dict(value)
+        if 'questions_asked' not in normalized or not isinstance(normalized.get('questions_asked'), int):
+            normalized['questions_asked'] = 1
+        if 'demonstrated_criteria' not in normalized or not isinstance(normalized.get('demonstrated_criteria'), list):
+            normalized['demonstrated_criteria'] = []
+        if 'missing_criteria' not in normalized or not isinstance(normalized.get('missing_criteria'), list):
+            normalized['missing_criteria'] = []
+        if 'average_score' in normalized and normalized['average_score'] is not None:
+            try:
+                normalized['average_score'] = float(normalized['average_score'])
+            except (ValueError, TypeError):
+                normalized['average_score'] = None
+        elif 'score' in normalized and normalized['score'] is not None:
+            try:
+                normalized['average_score'] = float(normalized['score'])
+            except (ValueError, TypeError):
+                normalized['average_score'] = None
+        return TopicResult.model_validate(normalized)
+    return TopicResult(
+        questions_asked=1,
+        average_score=None,
+        demonstrated_criteria=[],
+        missing_criteria=[],
+    )
+
+
+def _normalize_topic_results(raw_topic_results: Any) -> dict[str, TopicResult]:
+    if not isinstance(raw_topic_results, dict):
+        return {}
+    return {
+        str(k): _normalize_topic_result(v)
+        for k, v in raw_topic_results.items()
+    }
+
+
 def _raise_database_error(error: SupabaseAPIError, resource: str = 'interview') -> None:
     if error.status_code == 401:
         raise HTTPException(status_code=401, detail=f'Unable to access {resource}') from error
@@ -838,10 +884,7 @@ async def finish_interview(
                     interview_id=interview_id,
                     overall_summary=existing_report['overall_summary'],
                     overall_score=existing_report.get('overall_score'),
-                    topic_results={
-                        key: TopicResult.model_validate(value)
-                        for key, value in (existing_report.get('topic_results') or {}).items()
-                    },
+                    topic_results=_normalize_topic_results(existing_report.get('topic_results')),
                     strengths=existing_report.get('strengths') or [],
                     weaknesses=existing_report.get('weaknesses') or [],
                     recommendations=existing_report.get('recommendations') or [],
@@ -874,11 +917,12 @@ async def finish_interview(
             'turns': turns,
             'evaluations': evaluations,
         })
+        normalized_topics = _normalize_topic_results(report_data.get('topic_results', {}))
         report_payload = {
             'interview_id': str(interview_id),
             'overall_summary': report_data.get('overall_summary', ''),
             'overall_score': report_data.get('overall_score'),
-            'topic_results': report_data.get('topic_results', {}),
+            'topic_results': {k: v.model_dump(mode='json') for k, v in normalized_topics.items()},
             'strengths': report_data.get('strengths', []),
             'weaknesses': report_data.get('weaknesses', []),
             'recommendations': report_data.get('recommendations', []),
@@ -901,7 +945,7 @@ async def finish_interview(
         interview_id=interview_id,
         overall_summary=report['overall_summary'],
         overall_score=report.get('overall_score'),
-        topic_results={key: TopicResult.model_validate(value) for key, value in (report.get('topic_results') or {}).items()},
+        topic_results=_normalize_topic_results(report.get('topic_results')),
         strengths=report.get('strengths') or [],
         weaknesses=report.get('weaknesses') or [],
         recommendations=report.get('recommendations') or [],
@@ -990,7 +1034,7 @@ async def get_report(
         interview_id=interview_id,
         overall_summary=report['overall_summary'],
         overall_score=report.get('overall_score'),
-        topic_results={key: TopicResult.model_validate(value) for key, value in (report.get('topic_results') or {}).items()},
+        topic_results=_normalize_topic_results(report.get('topic_results')),
         strengths=report.get('strengths') or [],
         weaknesses=report.get('weaknesses') or [],
         recommendations=report.get('recommendations') or [],

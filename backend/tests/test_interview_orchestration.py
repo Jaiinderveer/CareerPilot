@@ -456,3 +456,132 @@ async def test_completed_report_can_be_retrieved(current_user, interview_row):
     assert result.id == REPORT_ID
     assert result.interview_id == INTERVIEW_ID
     assert result.overall_summary == 'Stored summary.'
+
+
+@pytest.mark.asyncio
+async def test_get_report_normalizes_raw_float_topic_results(current_user, interview_row):
+    """Regression test: topic_results containing raw float values like 0.26 must not fail validation."""
+    completed_interview = {
+        **interview_row,
+        'status': 'completed',
+        'ended_at': TIMESTAMP,
+    }
+    report_row = {
+        'id': str(REPORT_ID),
+        'interview_id': str(INTERVIEW_ID),
+        'overall_summary': 'Stored summary with legacy float topic results.',
+        'overall_score': 0.75,
+        'topic_results': {
+            'System Design': 0.26,
+            'DBMS': {
+                'questions_asked': 2,
+                'average_score': 0.85,
+                'demonstrated_criteria': ['indexing'],
+                'missing_criteria': [],
+            },
+        },
+        'strengths': ['System Design basics'],
+        'weaknesses': ['Edge cases'],
+        'recommendations': ['Practice more system design'],
+        'generated_at': TIMESTAMP,
+    }
+    supabase = AsyncMock()
+
+    async def get(path, *, params=None):
+        if path == 'interviews':
+            return [completed_interview]
+        if path == 'interview_reports':
+            return [report_row]
+        raise AssertionError(f'Unexpected GET {path!r}')
+
+    supabase.get.side_effect = get
+
+    result = await get_report(
+        interview_id=INTERVIEW_ID,
+        current_user=current_user,
+        supabase=supabase,
+    )
+
+    assert result.id == REPORT_ID
+    assert 'System Design' in result.topic_results
+    assert result.topic_results['System Design'].average_score == 0.26
+    assert result.topic_results['System Design'].questions_asked == 1
+    assert result.topic_results['System Design'].demonstrated_criteria == []
+    assert result.topic_results['System Design'].missing_criteria == []
+
+    assert 'DBMS' in result.topic_results
+    assert result.topic_results['DBMS'].average_score == 0.85
+    assert result.topic_results['DBMS'].questions_asked == 2
+    assert result.topic_results['DBMS'].demonstrated_criteria == ['indexing']
+
+
+@pytest.mark.asyncio
+async def test_finish_interview_persists_normalized_dict_topic_results(current_user, interview_row):
+    """Ensure newly generated reports with raw float topic_results are normalized to full dicts before persistence."""
+    persisted_payload = {}
+
+    supabase = AsyncMock()
+
+    async def get(path, *, params=None):
+        if path == 'interviews':
+            return [interview_row]
+        if path == 'interview_reports':
+            return []
+        if path == 'interview_turns':
+            return []
+        raise AssertionError(f'Unexpected GET {path!r}')
+
+    async def patch(path, payload):
+        return [interview_row]
+
+    supabase.get.side_effect = get
+    supabase.patch.side_effect = patch
+
+    admin = AsyncMock()
+
+    async def admin_post(path, payload):
+        nonlocal persisted_payload
+        if path == 'interview_reports':
+            persisted_payload = payload
+            return [{
+                'id': str(REPORT_ID),
+                **payload,
+                'generated_at': TIMESTAMP,
+            }]
+        raise AssertionError(f'Unexpected admin POST {path!r}')
+
+    admin.post.side_effect = admin_post
+    admin.patch.side_effect = patch
+
+    ai = AsyncMock()
+    ai.generate_report.return_value = {
+        'overall_summary': 'Report with raw float topics.',
+        'overall_score': 0.7,
+        'topic_results': {
+            'Algorithms': 0.26,
+        },
+        'strengths': ['Distributed consensus'],
+        'weaknesses': ['Failure recovery'],
+        'recommendations': ['Study Paxos and Raft'],
+        'gemini_model': 'mock-model',
+    }
+
+    result = await finish_interview(
+        interview_id=INTERVIEW_ID,
+        current_user=current_user,
+        supabase=supabase,
+        admin=admin,
+        ai=ai,
+    )
+
+    # Verify that the persisted payload stored a full TopicResult dict rather than raw float
+    persisted_topic = persisted_payload['topic_results']['Algorithms']
+    assert isinstance(persisted_topic, dict)
+    assert persisted_topic['average_score'] == 0.26
+    assert persisted_topic['questions_asked'] == 1
+    assert persisted_topic['demonstrated_criteria'] == []
+    assert persisted_topic['missing_criteria'] == []
+
+    # Verify the returned response report model
+    assert result.report.topic_results['Algorithms'].average_score == 0.26
+    assert result.report.topic_results['Algorithms'].questions_asked == 1

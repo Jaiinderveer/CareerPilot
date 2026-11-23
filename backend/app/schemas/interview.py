@@ -1,10 +1,10 @@
 """Pydantic contracts for interview orchestration APIs."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.evaluation import CriterionResult, EvaluationResponse
 
@@ -124,10 +124,43 @@ class AnswerResponse(BaseModel):
 
 
 class TopicResult(BaseModel):
-    questions_asked: int
+    model_config = ConfigDict(extra='ignore')
+
+    questions_asked: int = Field(default=1, ge=0)
     average_score: float | None = None
     demonstrated_criteria: list[str] = Field(default_factory=list)
     missing_criteria: list[str] = Field(default_factory=list)
+
+    @model_validator(mode='before')
+    @classmethod
+    def _coerce_primitive_or_dict(cls, data: Any) -> Any:
+        if isinstance(data, (int, float)):
+            return {
+                'questions_asked': 1,
+                'average_score': float(data),
+                'demonstrated_criteria': [],
+                'missing_criteria': [],
+            }
+        if isinstance(data, dict):
+            normalized = dict(data)
+            if 'questions_asked' not in normalized or not isinstance(normalized.get('questions_asked'), int):
+                normalized['questions_asked'] = 1
+            if 'demonstrated_criteria' not in normalized or not isinstance(normalized.get('demonstrated_criteria'), list):
+                normalized['demonstrated_criteria'] = []
+            if 'missing_criteria' not in normalized or not isinstance(normalized.get('missing_criteria'), list):
+                normalized['missing_criteria'] = []
+            if 'average_score' in normalized and normalized['average_score'] is not None:
+                try:
+                    normalized['average_score'] = float(normalized['average_score'])
+                except (ValueError, TypeError):
+                    normalized['average_score'] = None
+            elif 'score' in normalized and normalized['score'] is not None:
+                try:
+                    normalized['average_score'] = float(normalized['score'])
+                except (ValueError, TypeError):
+                    normalized['average_score'] = None
+            return normalized
+        return data
 
 
 class InterviewReportResponse(BaseModel):

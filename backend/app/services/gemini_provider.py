@@ -430,10 +430,29 @@ Respond with JSON:
             overall_score = avg_score
         overall_score = max(0.0, min(1.0, float(overall_score)))
 
+        raw_topics = result.get('topic_results', {})
+        normalized_topics = {}
+        if isinstance(raw_topics, dict):
+            for t_name, t_val in raw_topics.items():
+                if isinstance(t_val, (int, float)):
+                    normalized_topics[str(t_name)] = {
+                        'questions_asked': 1,
+                        'average_score': float(t_val),
+                        'demonstrated_criteria': [],
+                        'missing_criteria': [],
+                    }
+                elif isinstance(t_val, dict):
+                    normalized_topics[str(t_name)] = {
+                        'questions_asked': int(t_val.get('questions_asked', 1)),
+                        'average_score': float(t_val.get('average_score', t_val.get('score', 0.5))) if (t_val.get('average_score') is not None or t_val.get('score') is not None) else None,
+                        'demonstrated_criteria': t_val.get('demonstrated_criteria', []) if isinstance(t_val.get('demonstrated_criteria'), list) else [],
+                        'missing_criteria': t_val.get('missing_criteria', []) if isinstance(t_val.get('missing_criteria'), list) else [],
+                    }
+
         return {
             'overall_summary': result.get('overall_summary', f'Interview completed for {role} position.'),
             'overall_score': overall_score,
-            'topic_results': result.get('topic_results', {}),
+            'topic_results': normalized_topics,
             'strengths': result.get('strengths', ['Completed the interview']),
             'weaknesses': result.get('weaknesses', []),
             'recommendations': result.get('recommendations', ['Continue practicing technical interviews']),
