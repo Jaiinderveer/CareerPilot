@@ -8,3 +8,9 @@ dist/
 .DS_Store
 Thumbs.db
 .claude/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+

@@ -4,18 +4,21 @@
 -- Provenance is 'curated' — these are hand-written educational questions, not company-reported
 
 -- ============================================================================
--- SKILLS (5 core MVP topics)
+-- SKILLS (8 core MVP taxonomy topics)
 -- ============================================================================
 INSERT INTO skills (id, name, topic_area, description) VALUES
   ('a1000000-0000-4000-8000-000000000001', 'DBMS', 'Core CS', 'Database management systems fundamentals including indexing, normalization, transactions, and query optimization.'),
   ('a1000000-0000-4000-8000-000000000002', 'Operating Systems', 'Core CS', 'Operating system concepts including processes, memory management, scheduling, and concurrency.'),
   ('a1000000-0000-4000-8000-000000000003', 'Data Structures and Algorithms', 'Core CS', 'Core data structures (arrays, trees, graphs, hash tables) and algorithmic problem solving.'),
   ('a1000000-0000-4000-8000-000000000004', 'Object-Oriented Programming', 'Core CS', 'Object-oriented design principles, patterns, encapsulation, inheritance, and polymorphism.'),
-  ('a1000000-0000-4000-8000-000000000005', 'Backend Development', 'Development', 'Server-side development including APIs, databases, authentication, and system design basics.')
+  ('a1000000-0000-4000-8000-000000000005', 'Backend Development', 'Development', 'Server-side development including APIs, databases, authentication, and system design basics.'),
+  ('a1000000-0000-4000-8000-000000000006', 'Computer Networks', 'Core CS', 'Computer networking fundamentals including TCP/IP, HTTP/HTTPS, DNS, and socket communication.'),
+  ('a1000000-0000-4000-8000-000000000007', 'Problem Solving', 'General', 'Analytical reasoning, algorithmic thinking, and systematic breakdown of complex problems.'),
+  ('a1000000-0000-4000-8000-000000000008', 'Project Understanding', 'Engineering', 'Architecture explanation, trade-off analysis, and technical ownership in practical engineering projects.')
 ON CONFLICT (id) DO NOTHING;
 
 -- ============================================================================
--- QUESTION BANK (5 curated questions, one per skill)
+-- QUESTION BANK (8 curated questions, one per skill)
 -- ============================================================================
 INSERT INTO question_bank (id, skill_id, difficulty, question_text, provenance, review_status, rubric_version) VALUES
   ('b1000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000001', 2,
@@ -32,6 +35,15 @@ INSERT INTO question_bank (id, skill_id, difficulty, question_text, provenance, 
    'curated', 'reviewed', 1),
   ('b1000000-0000-4000-8000-000000000005', 'a1000000-0000-4000-8000-000000000005', 3,
    'How would you design a REST API endpoint for creating and retrieving user profiles?',
+   'curated', 'reviewed', 1),
+  ('b1000000-0000-4000-8000-000000000006', 'a1000000-0000-4000-8000-000000000006', 2,
+   'What happens when you type a URL into your browser and press Enter? Explain DNS and HTTP handshake.',
+   'curated', 'reviewed', 1),
+  ('b1000000-0000-4000-8000-000000000007', 'a1000000-0000-4000-8000-000000000007', 3,
+   'How do you approach debugging a memory leak or sudden spike in latency in a production service?',
+   'curated', 'reviewed', 1),
+  ('b1000000-0000-4000-8000-000000000008', 'a1000000-0000-4000-8000-000000000008', 3,
+   'Describe the architecture of a significant project you built, the technical trade-offs you made, and what you would improve.',
    'curated', 'reviewed', 1)
 ON CONFLICT (id) DO NOTHING;
 
@@ -62,6 +74,21 @@ INSERT INTO question_rubrics (id, question_id, version, expected_concepts, scori
   ('c1000000-0000-4000-8000-000000000005', 'b1000000-0000-4000-8000-000000000005', 1,
    '{"critical": ["rest_verb_usage", "status_codes"], "required": ["data_validation"], "optional": ["authentication_note"]}',
    'Score based on correct HTTP verbs (POST/GET), appropriate status codes, and basic validation awareness.',
+   now(), 'p2-seed'),
+
+  ('c1000000-0000-4000-8000-000000000006', 'b1000000-0000-4000-8000-000000000006', 1,
+   '{"critical": ["dns_resolution", "tcp_handshake"], "required": ["http_request_response"], "optional": ["tls_handshake"]}',
+   'Score based on understanding of DNS resolution flow and transport connection before HTTP transmission.',
+   now(), 'p2-seed'),
+
+  ('c1000000-0000-4000-8000-000000000007', 'b1000000-0000-4000-8000-000000000007', 1,
+   '{"critical": ["metric_monitoring", "root_cause_analysis"], "required": ["profiling_tools"], "optional": ["mitigation_strategy"]}',
+   'Score based on systematic troubleshooting method: metrics, logs, profiling, and reproduction.',
+   now(), 'p2-seed'),
+
+  ('c1000000-0000-4000-8000-000000000008', 'b1000000-0000-4000-8000-000000000008', 1,
+   '{"critical": ["architecture_overview", "technical_tradeoffs"], "required": ["personal_contribution"], "optional": ["future_improvements"]}',
+   'Score based on clarity of system design rationale, honest assessment of constraints, and specific engineering decisions.',
    now(), 'p2-seed')
 ON CONFLICT (id) DO NOTHING;
 
@@ -134,12 +161,51 @@ INSERT INTO rubric_criteria (id, rubric_id, criterion_id, description, importanc
    'required', 0.25, 'a1000000-0000-4000-8000-000000000005')
 ON CONFLICT (id) DO NOTHING;
 
+-- Q6: Computer Networks — Web request lifecycle
+INSERT INTO rubric_criteria (id, rubric_id, criterion_id, description, importance, weight, skill_id) VALUES
+  ('d1000000-0000-4000-8000-000000000016', 'c1000000-0000-4000-8000-000000000006', 'dns_resolution',
+   'Explains DNS resolution from local cache to root/TLD/authoritative nameservers to resolve IP address.',
+   'critical', 0.40, 'a1000000-0000-4000-8000-000000000006'),
+  ('d1000000-0000-4000-8000-000000000017', 'c1000000-0000-4000-8000-000000000006', 'tcp_handshake',
+   'Describes 3-way TCP handshake (SYN, SYN-ACK, ACK) and optional TLS negotiation.',
+   'critical', 0.35, 'a1000000-0000-4000-8000-000000000006'),
+  ('d1000000-0000-4000-8000-000000000018', 'c1000000-0000-4000-8000-000000000006', 'http_request_response',
+   'Details HTTP request method, headers, payload, and server response rendering.',
+   'required', 0.25, 'a1000000-0000-4000-8000-000000000006')
+ON CONFLICT (id) DO NOTHING;
+
+-- Q7: Problem Solving — Incident debugging
+INSERT INTO rubric_criteria (id, rubric_id, criterion_id, description, importance, weight, skill_id) VALUES
+  ('d1000000-0000-4000-8000-000000000019', 'c1000000-0000-4000-8000-000000000007', 'metric_monitoring',
+   'Identifies observability tools (CPU/RAM metrics, request latency p99, error rates, APM traces).',
+   'critical', 0.40, 'a1000000-0000-4000-8000-000000000007'),
+  ('d1000000-0000-4000-8000-000000000020', 'c1000000-0000-4000-8000-000000000007', 'root_cause_analysis',
+   'Systematically isolates recent deployments, database queries, resource leaks, or third-party dependencies.',
+   'critical', 0.35, 'a1000000-0000-4000-8000-000000000007'),
+  ('d1000000-0000-4000-8000-000000000021', 'c1000000-0000-4000-8000-000000000007', 'profiling_tools',
+   'Mentions specific profiling/heap dump methods or rollback/circuit-breaker mitigation techniques.',
+   'required', 0.25, 'a1000000-0000-4000-8000-000000000007')
+ON CONFLICT (id) DO NOTHING;
+
+-- Q8: Project Understanding — Architecture & trade-offs
+INSERT INTO rubric_criteria (id, rubric_id, criterion_id, description, importance, weight, skill_id) VALUES
+  ('d1000000-0000-4000-8000-000000000022', 'c1000000-0000-4000-8000-000000000008', 'architecture_overview',
+   'Explains overall system structure, component responsibilities, data flow, and database schema clearly.',
+   'critical', 0.40, 'a1000000-0000-4000-8000-000000000008'),
+  ('d1000000-0000-4000-8000-000000000023', 'c1000000-0000-4000-8000-000000000008', 'technical_tradeoffs',
+   'Articulates why specific libraries/databases/patterns were selected over alternatives and constraints faced.',
+   'critical', 0.35, 'a1000000-0000-4000-8000-000000000008'),
+  ('d1000000-0000-4000-8000-000000000024', 'c1000000-0000-4000-8000-000000000008', 'personal_contribution',
+   'Highlights specific technical challenges solved, code authored, and future architectural improvements.',
+   'required', 0.25, 'a1000000-0000-4000-8000-000000000008')
+ON CONFLICT (id) DO NOTHING;
+
 -- ============================================================================
 -- SEED INTEGRITY SUMMARY
 -- ============================================================================
--- Skills:     5 (DBMS, OS, DSA, OOP, Backend Development)
--- Questions:  5 (one per skill, difficulty 2-3, review_status='reviewed')
--- Rubrics:    5 (one per question, version=1)
--- Criteria:  15 (3 per rubric; weights 0.40+0.35+0.25=1.00)
+-- Skills:     8 (DBMS, OS, DSA, OOP, Backend Development, Computer Networks, Problem Solving, Project Understanding)
+-- Questions:  8 (one per skill, difficulty 2-3, review_status='reviewed')
+-- Rubrics:    8 (one per question, version=1)
+-- Criteria:  24 (3 per rubric; weights 0.40+0.35+0.25=1.00)
 -- Provenance: All 'curated' (hand-written educational questions)
 -- All UUIDs are deterministic and ON CONFLICT safe

@@ -8,10 +8,18 @@ import {
   User,
   X,
 } from 'lucide-react'
-import { navItems, studentProfile } from '../../data/demoData'
 import { useAuth } from '../../context/AuthContext'
 import { getDisplayName } from '../../utils/identity'
 import Avatar from '../ui/Avatar'
+
+const navItems = [
+  { to: '/dashboard', label: 'Dashboard', icon: 'LayoutDashboard' },
+  { to: '/roadmaps', label: 'Roadmaps', icon: 'Map' },
+  { to: '/recruiters', label: 'Recruiters', icon: 'Building2' },
+  { to: '/internships', label: 'Internships', icon: 'Briefcase' },
+  { to: '/skills', label: 'Skills', icon: 'Sparkles' },
+  { to: '/profile', label: 'Profile', icon: 'User' },
+]
 
 const icons = {
   LayoutDashboard,
@@ -37,8 +45,8 @@ function IdentitySkeleton() {
 export default function Sidebar({ open, onClose }) {
   const { user, profile, loading, profileLoading, isDemoMode } = useAuth()
   const identityLoading = !isDemoMode && (loading || profileLoading)
-  const name = isDemoMode ? studentProfile.name : getDisplayName(user, profile)
-  const branch = isDemoMode ? studentProfile.branch : profile?.branch
+  const name = getDisplayName(user, profile)
+  const branch = profile?.branch
 
   return (
     <>

@@ -4,6 +4,7 @@ import Badge from '../components/ui/Badge'
 import Avatar from '../components/ui/Avatar'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../services/supabase'
+import { apiRequest } from '../services/api'
 
 const fieldClass =
   'mt-1.5 w-full rounded-xl border border-slate-700 bg-[#0B1020] px-3 py-2.5 text-sm text-slate-100 outline-none transition focus:border-violet-500/50 focus:ring-2 focus:ring-violet-500/20 disabled:cursor-not-allowed disabled:opacity-60'
@@ -37,6 +38,7 @@ export default function CompleteProfile() {
     profileLoading,
     isConfigured,
     user,
+    session,
     updateProfile,
   } = useAuth()
   const [form, setForm] = useState(() => toForm(authProfile, user))
@@ -85,8 +87,7 @@ export default function CompleteProfile() {
     setSaving(true)
 
     try {
-      const record = {
-        id: user.id,
+      const updatePayload = {
         full_name: form.name.trim(),
         college: form.college.trim(),
         branch: form.branch.trim(),
@@ -97,20 +98,41 @@ export default function CompleteProfile() {
         career_interests: toList(careerInterestsInput),
       }
 
-      const { data, error: saveError } = await supabase
-        .from('profiles')
-        .upsert(record, { onConflict: 'id' })
-        .select('*')
-        .single()
+      let updatedData = null
 
-      if (saveError) throw saveError
+      if (session?.access_token) {
+        try {
+          updatedData = await apiRequest('/api/me/profile', {
+            accessToken: session.access_token,
+            method: 'PATCH',
+            body: updatePayload,
+          })
+        } catch {
+          // Fall back to direct Supabase upsert if backend is unreachable
+        }
+      }
 
-      const nextForm = toForm(data, user)
+      if (!updatedData) {
+        const record = {
+          id: user.id,
+          ...updatePayload,
+        }
+        const { data, error: saveError } = await supabase
+          .from('profiles')
+          .upsert(record, { onConflict: 'id' })
+          .select('*')
+          .single()
+
+        if (saveError) throw saveError
+        updatedData = data
+      }
+
+      const nextForm = toForm(updatedData, user)
       setForm(nextForm)
       setSkillsInput(nextForm.skills.join(', '))
       setCareerInterestsInput(nextForm.careerInterests.join(', '))
-      updateProfile(data)
-      setSuccess('Profile saved to Supabase.')
+      updateProfile(updatedData)
+      setSuccess('Profile updated successfully.')
     } catch (saveError) {
       setError(saveError.message || 'Failed to save your profile.')
     } finally {

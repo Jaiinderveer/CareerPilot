@@ -4,8 +4,19 @@ import Badge from '../components/ui/Badge'
 import Avatar from '../components/ui/Avatar'
 import { useAuth } from '../context/AuthContext'
 import { apiRequest } from '../services/api'
-import { studentProfile } from '../data/demoData'
 import { getDisplayName } from '../utils/identity'
+
+const demoStudent = {
+  name: 'Demo Student',
+  email: 'demo.student@example.invalid',
+  college: 'Guru Nanak Dev Engineering College (GNDEC)',
+  branch: 'Computer Science & Engineering',
+  graduationYear: 2027,
+  cgpa: '8.42',
+  location: 'Ludhiana, Punjab',
+  skills: ['DSA', 'React', 'Node.js', 'SQL', 'FastAPI'],
+  careerInterests: ['Software Engineering', 'Full-Stack Development'],
+}
 
 const fieldClass =
   'mt-1.5 w-full rounded-xl border border-slate-700 bg-[#0B1020] px-3 py-2.5 text-sm text-slate-100 outline-none transition focus:border-violet-500/50 focus:ring-2 focus:ring-violet-500/20 disabled:cursor-not-allowed disabled:opacity-60'
@@ -68,7 +79,7 @@ export default function Profile() {
     skills: [],
     careerInterests: [],
   }
-  const initialForm = isDemoMode ? toForm(null, studentProfile) : emptyForm
+  const initialForm = isDemoMode ? toForm(null, demoStudent) : emptyForm
   const [form, setForm] = useState(initialForm)
   const [savedForm, setSavedForm] = useState(initialForm)
   const [skillsInput, setSkillsInput] = useState(initialForm.skills.join(', '))
@@ -83,7 +94,7 @@ export default function Profile() {
 
   useEffect(() => {
     if (isDemoMode) {
-      const demoForm = toForm(null, studentProfile)
+      const demoForm = toForm(null, demoStudent)
       setForm(demoForm)
       setSavedForm(demoForm)
       if (!skillsInputFocusedRef.current) setSkillsInput(demoForm.skills.join(', '))
@@ -112,7 +123,7 @@ export default function Profile() {
     if (profileError) setError(profileError.message || 'Failed to load your profile.')
   }, [profileError])
 
-  const preferredName = isDemoMode ? studentProfile.name : getDisplayName(user, authProfile || form)
+  const preferredName = isDemoMode ? demoStudent.name : getDisplayName(user, authProfile || form)
 
   function updateField(key, value) {
     setForm((previous) => ({ ...previous, [key]: value }))

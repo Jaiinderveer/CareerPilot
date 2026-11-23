@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import InterviewSetup from './pages/InterviewSetup'
 import InterviewRoom from './pages/InterviewRoom'
+import InterviewReport from './pages/InterviewReport'
 import Dashboard from './pages/Dashboard'
 import Roadmaps from './pages/Roadmaps'
 import Recruiters from './pages/Recruiters'
@@ -50,10 +51,22 @@ export default function App() {
           <Route path="/login" element={<PublicOnlyRoute><Login /></PublicOnlyRoute>} />
           <Route path="/signup" element={<PublicOnlyRoute><Signup /></PublicOnlyRoute>} />
           <Route path="/complete-profile" element={<ProtectedRoute><CompleteProfile /></ProtectedRoute>} />
+
+          {/* Full-screen immersive interview room */}
+          <Route
+            path="/interview/:interviewId"
+            element={
+              <ProtectedRoute>
+                <InterviewRoom />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Dashboard and navigation layout */}
           <Route element={<ProtectedRoute><DashboardLayout /></ProtectedRoute>}>
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/interview/setup" element={<InterviewSetup />} />
-            <Route path="/interview/:interviewId" element={<InterviewRoom />} />
+            <Route path="/interview/:interviewId/report" element={<InterviewReport />} />
             <Route path="/roadmaps" element={<Roadmaps />} />
             <Route path="/recruiters" element={<Recruiters />} />
             <Route path="/recruiters/:recruiterId" element={<Recruiters />} />

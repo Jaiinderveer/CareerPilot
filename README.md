@@ -1,165 +1,203 @@
 # CareerPilot
 
-Student career-intelligence platform for Guru Nanak Dev Engineering College (GNDEC). This repository includes a React frontend, a FastAPI backend, and Supabase integration.
+AI-powered adaptive technical mock interview and career intelligence platform for university students, fresh graduates, and entry-level developers. Built with React 18, Vite, Tailwind CSS v4, FastAPI, Supabase, Google Gemini, and ElevenLabs.
 
-## Current scope
+---
 
-CareerPilot is in a pre-hackathon readiness phase. Authentication, authenticated profile reads and updates, recruiter resources, and API foundations are implemented. Roadmaps, internship listings, skills, and several dashboard metrics are intentionally demo/sample UI data.
+## Core Features
 
-The app does **not** currently claim to provide:
+- **Company-Specific Mock Interviews:** Customize rounds (Technical, System Design, HR) by target company, role, duration, and optional job description.
+- **Human-Like Voice Interaction:** Realtime Speech-to-Text (ElevenLabs Scribe WebSocket) and question audio narration (ElevenLabs TTS).
+- **Dynamic Follow-Up Probing:** Adaptive Controller and Gemini Evaluator analyze candidate answers against criterion-level rubrics to probe deeper on gaps.
+- **Evidence-Based Evaluation Reports:** Post-interview breakdown with readiness scoring, topic mastery, criterion evidence, strengths, weaknesses, and practice recommendations.
+- **Career Intelligence & Taxonomy:** Curated company directory, campus placement roadmaps, verified job openings, and 8-skill taxonomy with persistent difficulty tracking.
 
-- verified GNDEC placement-drive participation;
-- live internship openings or application deadlines;
-- personalized recruiter recommendations;
-- AI-assessed skill measurements; or
-- production placement outcomes.
+---
 
-## Stack
+## Technology Stack
 
-- React 18 + Vite
-- JavaScript
-- Tailwind CSS v4 (`@tailwindcss/vite`)
-- React Router
-- Lucide React
-- FastAPI + Pydantic
-- Supabase Auth + PostgreSQL/PostgREST
+| Layer | Technology | Purpose |
+|---|---|---|
+| **Frontend** | React 18 + Vite + Tailwind CSS v4 | Interactive candidate portal and voice interview room |
+| **Routing** | React Router v7 | Client-side routing and auth guards |
+| **Backend** | FastAPI + Pydantic v2 | Orchestration state machine, adaptive controller, and REST endpoints |
+| **Database & Auth** | Supabase PostgreSQL + Auth | User management (PKCE / OAuth), RLS data protection, and storage |
+| **LLM Evaluation** | Google Gemini API | Interview planning, rubric evaluation, follow-up probing, narrative report |
+| **Voice Layer** | ElevenLabs STT & TTS | Browser WebSocket transcription and server-streamed audio narration |
 
-## Repository structure
+---
+
+## Repository Structure
 
 ```text
 backend/
-  app/                 # FastAPI application, routers, schemas, services
-  tests/               # Backend API and auth tests
-  .env.example         # Backend configuration template
+  app/
+    core/              # Configuration (config.py), security, and adaptive controller
+    routers/           # FastAPI routers: profiles, recruiters, roles, interviews, health
+    schemas/           # Pydantic validation contracts
+    services/          # Gemini REST provider, ElevenLabs provider, Supabase service
+  tests/               # Pytest suite (adaptive logic, AI providers, orchestration, auth)
+  .env.example         # Backend environment variable template
 frontend/
   src/
-    components/        # Shared layout and UI components
-    context/           # Supabase auth/session state
-    data/              # Explicit demo/sample data
-    pages/              # Route pages
-    services/           # Supabase and backend API clients
-  .env.example         # Frontend configuration template
+    components/        # Layout, navigation, and reusable UI components
+    context/           # AuthContext managing Supabase session and user identity
+    hooks/             # useVoiceInterview hook for audio recording & playback
+    pages/             # Route pages: Dashboard, Setup, Room, Report, Skills, Internships, etc.
+    services/          # API client and interview service
+  .env.example         # Frontend environment variable template
 database/
-  migrations/          # Ordered SQL migrations; apply manually in Supabase
+  migrations/          # Ordered SQL migrations (001 - 008) with full RLS and seed data
 .github/workflows/
-  ci.yml               # Frontend build and backend test checks
+  ci.yml               # GitHub Actions CI for frontend test/build and backend pytest
 ```
 
-## Local development
+---
 
-### Backend
+## Getting Started
 
-Prerequisites: Python 3.10+ and a Supabase project with Auth and PostgreSQL configured.
+### Prerequisites
+
+- Node.js 20+
+- Python 3.10+
+- A Supabase project with Auth and PostgreSQL
+
+---
+
+### Backend Setup
 
 ```bash
 cd backend
+
+# Create virtual environment
 python -m venv .venv
-# Windows PowerShell
+
+# Activate virtual environment
+# Windows PowerShell:
 .venv\Scripts\Activate.ps1
-# macOS/Linux
-source .venv/bin/activate
+# macOS/Linux:
+# source .venv/bin/activate
+
+# Install dependencies
 pip install -r requirements.txt
-Copy-Item .env.example .env # Windows PowerShell
-# cp .env.example .env      # macOS/Linux
-uvicorn app.main:app --reload
+
+# Configure environment
+cp .env.example .env
 ```
 
-The backend runs at `http://localhost:8000`. API docs are available at `/docs` and `/redoc`.
-
-Required backend environment variables:
+Set the following variables in `backend/.env`:
 
 ```env
 SUPABASE_URL=https://your-project.supabase.co
-SUPABASE_PUBLISHABLE_KEY=your-anon-or-publishable-key
+SUPABASE_PUBLISHABLE_KEY=your-publishable-key
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 FRONTEND_ORIGIN=http://localhost:5173
+
+# AI & Voice Providers (for Live mode)
+GEMINI_API_KEY=your-gemini-api-key
+GEMINI_MODEL=gemini-3-flash-preview
+ELEVENLABS_API_KEY=your-elevenlabs-api-key
+ELEVENLABS_VOICE_ID=21m00Tcm4TlvDq8ikWAM
+ELEVENLABS_MODEL_ID=eleven_multilingual_v2
 ```
 
-The backend forwards the signed-in user's JWT to Supabase PostgREST. It does not use or expose a service-role key.
+Run the backend server:
 
-### Frontend
+```bash
+uvicorn app.main:app --reload --port 8000
+```
 
-In a second terminal:
+The API will be available at `http://localhost:8000`. Interactive docs are at `http://localhost:8000/docs`.
+
+---
+
+### Frontend Setup
+
+In a new terminal window:
 
 ```bash
 cd frontend
+
+# Install dependencies
 npm install
-Copy-Item .env.example .env # Windows PowerShell
-# cp .env.example .env      # macOS/Linux
-npm run dev
+
+# Configure environment
+cp .env.example .env
 ```
 
-The frontend runs at `http://localhost:5173`.
-
-Frontend environment variables:
+Set the following in `frontend/.env`:
 
 ```env
 VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=your-anon-or-publishable-key
+VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
 VITE_API_URL=http://localhost:8000
 ```
 
-Only publishable/anon Supabase credentials belong in the frontend. Never put a service-role key in `frontend/.env` or commit any `.env` file.
-
-## Scripts and checks
-
-Frontend:
-
-| Command | Description |
-| --- | --- |
-| `npm run dev` | Start Vite development server |
-| `npm run build` | Create the production frontend build |
-| `npm run preview` | Preview the production build |
-
-Backend:
-
-| Command | Description |
-| --- | --- |
-| `uvicorn app.main:app --reload` | Start the development API server |
-| `pytest` | Run backend tests |
-
-From the repository root, the CI-equivalent checks are:
+Start the Vite development server:
 
 ```bash
-cd frontend && npm ci && npm run build
-cd ../backend && python -m pip install -r requirements.txt && pytest
+npm run dev
 ```
 
-## Routes
+The application will run at `http://localhost:5173`.
 
-| Path | Page | Data boundary |
-| --- | --- | --- |
-| `/dashboard` | Overview | Mixed authenticated identity and demo metrics |
-| `/roadmaps` | DSA / Dev / Aptitude / Core CS roadmaps | Demo/sample data |
-| `/recruiters` | Company career-resource directory | Authenticated API data; not placement-drive confirmation |
-| `/internships` | Internship listings + filters | Demo/sample data; not live openings |
-| `/skills` | Skill scores by category | Demo/sample data; not AI assessment |
-| `/profile` | Student profile form | Authenticated API data, or session-only demo mode |
-| `/account-settings` | Password and provider settings | Supabase Auth |
+---
 
-## Database migrations
+## Running Tests
 
-SQL files in `database/migrations/` are ordered and must be reviewed and applied manually in the intended Supabase project. This repository does not execute migrations automatically. Do not run migration SQL against production without an explicit review and approval process.
+### Backend Tests (Pytest)
 
-## Deployment readiness
+Run from either repository root or `backend/`:
 
-Before deploying:
+```bash
+cd backend
+pytest
+```
 
-1. Configure the frontend and backend environment variables in the hosting provider; do not upload `.env` files.
-2. Set `FRONTEND_ORIGIN` to the exact deployed frontend origin, including scheme and port where applicable.
-3. Set `VITE_API_URL` to the deployed backend URL.
-4. Configure Supabase Auth redirect URLs for the deployed frontend and verify Google OAuth settings.
-5. Confirm database migrations and RLS policies are applied in the target Supabase project.
-6. Run the frontend build and backend tests in CI.
-7. Check `/health` and the authenticated `/api/me/profile` flow in a staging environment before announcing a deployment.
+All 68 tests covering adaptive next-action logic, AI provider formatting, interview orchestration state transitions, CORS, authentication, and profiles should pass.
 
-## Security boundaries
+### Frontend Tests (Vitest) & Build
 
-- Email confirmation remains controlled by Supabase Auth and is not disabled by this app.
-- Authenticated API routes verify the Supabase access token and scope profile access to the verified user ID.
-- No passwords are logged or stored by CareerPilot.
-- No service-role credentials are used by the React app or committed to the repository.
-- Existing users are not deleted or duplicated by profile provisioning.
+```bash
+cd frontend
+npm test
+npm run build
+```
+
+---
+
+## Database Migrations
+
+Apply migrations in order in your Supabase SQL editor:
+
+1. `001_create_profiles.sql` — Student profile schema.
+2. `002_auto_create_student_profiles.sql` — Auth user creation trigger.
+3. `003_complete_student_profile_provisioning.sql` — Provisioning enhancements.
+4. `004_create_career_intelligence_tables.sql` — Recruiters, roles, and experiences.
+5. `005_seed_initial_data.sql` — Initial company data.
+6. `006_create_question_bank.sql` — Skills taxonomy, question bank, and rubrics.
+7. `007_create_interview_session_tables.sql` — Live session turns, answers, evaluations, skill states, and reports.
+8. `008_seed_question_bank.sql` — Seed 8 core skill topics, reviewed questions, and scoring criteria.
+
+---
+
+## Application Routes
+
+| Path | Description | Access |
+|---|---|---|
+| `/dashboard` | Student readiness overview, recent mock sessions, and opportunities | Protected |
+| `/interview/setup` | Interview configuration wizard (Company, Role, Round, Duration) | Protected |
+| `/interview/:id` | Full-screen live voice mock interview room with real-time feedback | Protected |
+| `/interview/:id/report` | Comprehensive criterion evaluation report with recommendations | Protected |
+| `/skills` | 8-skill taxonomy, candidate attempt counts, and proficiency tracking | Protected |
+| `/internships` | Verified company internship listings and application links | Protected |
+| `/roadmaps` | Structured placement preparation learning tracks | Protected |
+| `/recruiters` | Company career intelligence and historical interview experiences | Protected |
+| `/profile` | Candidate profile management (college, CGPA, skills, interests) | Protected |
+| `/login` / `/signup` | Supabase authentication (Email + Google OAuth) | Public |
+
+---
 
 ## License
 
-Private / team project for Hacknauts 2.0 unless otherwise stated.
+Private / team project for Hacknauts 2.0.

@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../../context/AuthContext'
 import { getDisplayName } from '../../utils/identity'
-import { studentProfile } from '../../data/demoData'
 import Avatar from '../ui/Avatar'
 
 function IdentitySkeleton() {
@@ -24,8 +23,8 @@ export default function TopBar({ title, breadcrumb, onMenuClick }) {
   const menuRef = useRef(null)
 
   const identityLoading = !isDemoMode && (loading || profileLoading)
-  const name = isDemoMode ? studentProfile.name : getDisplayName(user, profile)
-  const email = isDemoMode ? studentProfile.email : user?.email ?? ''
+  const name = getDisplayName(user, profile)
+  const email = user?.email ?? profile?.email ?? ''
 
   useEffect(() => {
     function handleClickOutside(event) {
