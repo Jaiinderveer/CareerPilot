@@ -393,20 +393,39 @@ export default function InterviewReport() {
       )}
 
       {/* Action Footer */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
-        <Link
-          to="/dashboard"
-          className="rounded-xl border border-slate-700 bg-[#0B1020] px-5 py-2.5 text-center text-sm font-medium text-slate-200 transition hover:bg-slate-800"
-        >
-          Back to Dashboard
-        </Link>
-        <Link
-          to="/interview/setup"
-          className="rounded-xl bg-violet-600 px-5 py-2.5 text-center text-sm font-medium text-white shadow-lg shadow-violet-500/20 transition hover:bg-violet-500"
-        >
-          Start Another Mock Interview
-        </Link>
-      </div>
+      {(() => {
+        const topicEntries = Object.entries(report.topic_results || {})
+        const lowestTopic = topicEntries.length > 0
+          ? [...topicEntries].sort((a, b) => (a[1].average_score || 0) - (b[1].average_score || 0))[0]
+          : null
+        const weakestSkill = lowestTopic ? lowestTopic[0] : (report.weaknesses?.[0] ? 'Technical Fundamentals' : null)
+
+        return (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+            {weakestSkill && (
+              <Link
+                to={`/interview/setup?skill=${encodeURIComponent(weakestSkill)}`}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-5 py-2.5 text-center text-sm font-semibold text-amber-200 transition hover:bg-amber-500/20"
+              >
+                <Sparkles className="h-4 w-4 text-amber-400" />
+                <span>Practice Weakest Skill ({weakestSkill})</span>
+              </Link>
+            )}
+            <Link
+              to="/dashboard"
+              className="rounded-xl border border-slate-700 bg-[#0B1020] px-5 py-2.5 text-center text-sm font-medium text-slate-200 transition hover:bg-slate-800"
+            >
+              Back to Dashboard
+            </Link>
+            <Link
+              to="/interview/setup"
+              className="rounded-xl bg-violet-600 px-5 py-2.5 text-center text-sm font-medium text-white shadow-lg shadow-violet-500/20 transition hover:bg-violet-500"
+            >
+              Start Another Mock Interview
+            </Link>
+          </div>
+        )
+      })()}
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ArrowRight, Upload, AlertCircle, Loader2, FlaskConical, Radio } from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { ArrowRight, Upload, AlertCircle, Loader2, FlaskConical, Radio, Sparkles, CheckCircle2 } from 'lucide-react'
 import Card from '../components/ui/Card'
 import Badge from '../components/ui/Badge'
 import { useAuth } from '../context/AuthContext'
@@ -15,6 +15,11 @@ const PRESET_DURATIONS = [15, 30, 45, 60]
 
 export default function InterviewSetup() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const preSkill = searchParams.get('skill')
+  const preRole = searchParams.get('role')
+  const preCompanyId = searchParams.get('companyId')
+
   const { session, loading: authLoading, isConfigured, isDemoMode } = useAuth()
 
   // Explicit mode selector — default to DEMO for hackathon demonstration.
@@ -26,11 +31,11 @@ export default function InterviewSetup() {
   const [recruiterError, setRecruiterError] = useState(null)
 
   const [formData, setFormData] = useState({
-    company_id: '',
-    role: '',
+    company_id: preCompanyId || '',
+    role: preRole || (preSkill ? `${preSkill} Specialist` : ''),
     round: 'Technical',
     duration_minutes: 30,
-    job_description: '',
+    job_description: preSkill ? `Target competency focus: ${preSkill}` : '',
     resume_url: null,
   })
 
@@ -190,6 +195,18 @@ export default function InterviewSetup() {
         <div className="flex items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
           <AlertCircle className="h-5 w-5 shrink-0 text-red-400" />
           <p>{submitError}</p>
+        </div>
+      )}
+
+      {(preSkill || preRole) && (
+        <div className="flex items-center gap-3 rounded-xl border border-violet-500/30 bg-violet-500/10 p-4 text-sm text-violet-200">
+          <Sparkles className="h-5 w-5 shrink-0 text-violet-400" />
+          <div>
+            <p className="font-semibold text-white">Targeted Practice Active</p>
+            <p className="text-xs text-violet-300/80">
+              Pre-configured for {preSkill ? `Skill: ${preSkill}` : `Role: ${preRole}`}. Customize your session below or begin directly.
+            </p>
+          </div>
         </div>
       )}
 

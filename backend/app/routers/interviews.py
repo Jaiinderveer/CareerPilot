@@ -771,6 +771,7 @@ async def submit_answer(
             next_action='finish',
             next_turn=None,
             tts_audio_url=None,
+            spoken_feedback=evaluation_data.get('spoken_feedback'),
         )
     return AnswerResponse(
         answer_id=answer_id,
@@ -781,6 +782,7 @@ async def submit_answer(
             f'/api/interviews/{interview_id}/turns/{next_turn.id}/audio'
             if next_turn else None
         ),
+        spoken_feedback=evaluation_data.get('spoken_feedback'),
     )
 
 

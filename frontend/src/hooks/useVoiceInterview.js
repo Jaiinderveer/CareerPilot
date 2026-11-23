@@ -1,11 +1,18 @@
 /**
- * Voice interview hook for CareerPilot.
+ * Conversational Voice Interview hook for CareerPilot.
  *
- * DEMO mode: Uses Web Speech API (browser-native, no API keys required)
- * LIVE mode: Uses ElevenLabs via backend token (when backend is configured)
+ * Hands-free conversational loop:
+ *   connecting -> ai_speaking -> listening -> processing -> ai_speaking (until finished)
  *
- * This hook does NOT fake AI evaluation — it only handles audio I/O.
- * The interview orchestration and evaluation remain in InterviewRoom.jsx.
+ * Features:
+ * - Auto-advancing hands-free loop (AI finishes speaking -> mic auto-opens)
+ * - Auto-listen + Silence Detection (VAD: ~2.2s silence auto-commits response)
+ * - Real-time audio volume analysis (0-100) powering the visualizer orb
+ * - Full barge-in / interrupt support (stops AI speech, opens mic)
+ * - Mute/unmute microphone
+ * - Replay question
+ * - ElevenLabs Realtime STT via backend token in LIVE mode
+ * - Web Speech API fallback in DEMO mode
  */
 
 import { useState, useCallback, useRef, useEffect } from 'react'
@@ -22,9 +29,13 @@ const isSpeechRecognitionSupported =
  */
 export const VOICE_STATES = Object.freeze({
   IDLE: 'idle',
-  SPEAKING: 'speaking', // AI is speaking the question
-  LISTENING: 'listening', // Recording candidate's answer
-  PROCESSING: 'processing', // Transcribing / evaluating
+  CONNECTING: 'connecting',
+  AI_SPEAKING: 'ai_speaking',
+  SPEAKING: 'speaking', // Alias for backwards compatibility
+  LISTENING: 'listening',
+  PROCESSING: 'processing',
+  TRANSCRIBING: 'transcribing',
+  THINKING: 'thinking',
   ERROR: 'error',
 })
 
@@ -45,12 +56,10 @@ function getBestVoice() {
   const voices = window.speechSynthesis.getVoices()
   if (voices.length === 0) return null
 
-  // Prefer English voices, then any available
   const englishVoices = voices.filter(
     (v) => v.lang.startsWith('en-') && !v.name.toLowerCase().includes('novelty')
   )
 
-  // Prefer female voices for interviewer persona (common UX pattern)
   const femaleVoice = englishVoices.find(
     (v) =>
       v.name.toLowerCase().includes('female') ||
@@ -106,34 +115,30 @@ export function isAutoplayBlockedError(error) {
 }
 
 /**
- * Voice interview hook
- *
- * @param {Object} options
- * @param {string} options.mode - VOICE_MODES.DEMO or VOICE_MODES.LIVE
- * @param {string} options.interviewId - Interview ID for LIVE mode TTS endpoint
- * @param {string} options.accessToken - Auth token for LIVE mode API calls
- * @param {Function} options.onTranscriptReady - Called with final transcript when recording stops
- * @param {Function} options.onError - Called on voice errors
+ * Conversational Voice Interview hook
  */
 export function useVoiceInterview({
   mode = VOICE_MODES.DEMO,
   interviewId,
   accessToken,
+  autoAdvance = true,
   onTranscriptReady,
   onError,
 } = {}) {
   const [voiceState, setVoiceState] = useState(VOICE_STATES.IDLE)
   const [transcript, setTranscript] = useState('')
   const [interimTranscript, setInterimTranscript] = useState('')
+  const [audioVolume, setAudioVolume] = useState(0) // 0-100 for visualizer
+  const [isMuted, setIsMuted] = useState(false)
   const [isSupported, setIsSupported] = useState(false)
   const [errorMessage, setErrorMessage] = useState(null)
 
-  // Refs for DEMO mode
+  // DEMO refs
   const recognitionRef = useRef(null)
   const utteranceRef = useRef(null)
   const voiceRef = useRef(null)
 
-  // Refs for LIVE mode
+  // LIVE refs
   const audioRef = useRef(null)
   const audioUrlRef = useRef(null)
   const livePlaybackRef = useRef(null)
@@ -142,13 +147,26 @@ export function useVoiceInterview({
   const wsRef = useRef(null)
   const mediaStreamRef = useRef(null)
   const audioContextRef = useRef(null)
+  const analyserRef = useRef(null)
   const processorRef = useRef(null)
+  const animFrameRef = useRef(null)
+  const aiPulseIntervalRef = useRef(null)
+
+  // Silence detection / VAD refs
+  const silenceTimerRef = useRef(null)
+  const hasSpokenRef = useRef(false)
+  const transcriptBufferRef = useRef('')
   const currentTurnIdRef = useRef(null)
-  const sttFinalizeRef = useRef(null)
-  const sttTimeoutRef = useRef(null)
+  const currentQuestionTextRef = useRef('')
   const isMountedRef = useRef(true)
 
-  // Initialize voice support check
+  // Callbacks refs to avoid stale closures
+  const onTranscriptReadyRef = useRef(onTranscriptReady)
+  onTranscriptReadyRef.current = onTranscriptReady
+  const onErrorRef = useRef(onError)
+  onErrorRef.current = onError
+
+  // Check support on mount
   useEffect(() => {
     isMountedRef.current = true
 
@@ -156,44 +174,46 @@ export function useVoiceInterview({
       const supported = isSpeechSynthesisSupported && isSpeechRecognitionSupported
       setIsSupported(supported)
 
-      // Load voices (they load asynchronously in some browsers)
       if (isSpeechSynthesisSupported) {
         const loadVoices = () => {
           voiceRef.current = getBestVoice()
         }
-
         loadVoices()
         window.speechSynthesis.onvoiceschanged = loadVoices
       }
     } else {
-      // LIVE mode support depends on backend availability and microphone access
-      // Mark as supported; actual availability checked during API calls
       setIsSupported(true)
     }
 
     return () => {
       isMountedRef.current = false
-      // Cleanup
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop()
-        } catch (e) {
-          // Ignore errors during cleanup
-        }
-      }
-      if (isSpeechSynthesisSupported) {
-        window.speechSynthesis.cancel()
-      }
-      // LIVE mode cleanup
-      cleanupLiveAudio()
-      cleanupLiveSTT()
+      cleanupAllAudio()
     }
   }, [mode])
 
-  /**
-   * Cleanup LIVE mode audio resources
-   */
+  // Stop pulse interval
+  const stopAiPulse = useCallback(() => {
+    if (aiPulseIntervalRef.current) {
+      clearInterval(aiPulseIntervalRef.current)
+      aiPulseIntervalRef.current = null
+    }
+  }, [])
+
+  // Start smooth simulated pulse for AI speech visualizer
+  const startAiPulse = useCallback(() => {
+    stopAiPulse()
+    aiPulseIntervalRef.current = setInterval(() => {
+      if (!isMountedRef.current) return
+      // Oscillate volume between 35 and 85 with natural variation
+      const time = Date.now() / 180
+      const pulse = 45 + Math.sin(time) * 25 + (Math.random() * 15 - 7)
+      setAudioVolume(Math.round(Math.max(10, Math.min(100, pulse))))
+    }, 80)
+  }, [stopAiPulse])
+
+  // Cleanup LIVE TTS audio
   const cleanupLiveAudio = useCallback(() => {
+    stopAiPulse()
     if (liveTtsAbortRef.current) {
       liveTtsAbortRef.current.abort()
       liveTtsAbortRef.current = null
@@ -216,20 +236,26 @@ export function useVoiceInterview({
       URL.revokeObjectURL(audioUrlRef.current)
       audioUrlRef.current = null
     }
-  }, [])
+    setAudioVolume(0)
+  }, [stopAiPulse])
 
-  /**
-   * Cleanup LIVE mode STT resources
-   */
+  // Cleanup STT and mic analyzer
   const cleanupLiveSTT = useCallback(() => {
-    sttFinalizeRef.current = null
-    if (sttTimeoutRef.current) {
-      clearTimeout(sttTimeoutRef.current)
-      sttTimeoutRef.current = null
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current)
+      animFrameRef.current = null
+    }
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current)
+      silenceTimerRef.current = null
     }
     if (wsRef.current) {
       if (wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.close(1000, 'User ended session')
+        try {
+          wsRef.current.close(1000, 'Turn completed')
+        } catch (e) {
+          // Ignore close error
+        }
       }
       wsRef.current = null
     }
@@ -237,104 +263,486 @@ export function useVoiceInterview({
       mediaStreamRef.current.getTracks().forEach((track) => track.stop())
       mediaStreamRef.current = null
     }
+    if (processorRef.current) {
+      try {
+        processorRef.current.disconnect()
+      } catch (e) {}
+      processorRef.current = null
+    }
+    if (analyserRef.current) {
+      try {
+        analyserRef.current.disconnect()
+      } catch (e) {}
+      analyserRef.current = null
+    }
     if (audioContextRef.current) {
       audioContextRef.current.close().catch(() => {})
       audioContextRef.current = null
     }
-    if (processorRef.current) {
-      processorRef.current.disconnect()
-      processorRef.current = null
-    }
+    setAudioVolume(0)
   }, [])
 
+  const cleanupAllAudio = useCallback(() => {
+    cleanupLiveAudio()
+    cleanupLiveSTT()
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop()
+      } catch (e) {}
+      recognitionRef.current = null
+    }
+    if (isSpeechSynthesisSupported) {
+      window.speechSynthesis.cancel()
+    }
+  }, [cleanupLiveAudio, cleanupLiveSTT])
+
   /**
-   * Speak text using TTS
-   * DEMO mode: Web Speech API
-   * LIVE mode: ElevenLabs via backend TTS endpoint
+   * Turn Control: Candidate Finished Speaking (VAD or manual click)
+   */
+  const finishSpeaking = useCallback(() => {
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current)
+      silenceTimerRef.current = null
+    }
+    hasSpokenRef.current = false
+
+    const finalAnswer = transcriptBufferRef.current.trim()
+
+    // Send final commit if websocket is active
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      try {
+        wsRef.current.send(JSON.stringify(buildRealtimeAudioMessage('', true)))
+      } catch (e) {
+        // Ignore
+      }
+    }
+
+    cleanupLiveSTT()
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop()
+      } catch (e) {}
+      recognitionRef.current = null
+    }
+
+    if (isMountedRef.current) {
+      setVoiceState(VOICE_STATES.PROCESSING)
+      setAudioVolume(0)
+    }
+
+    if (finalAnswer && onTranscriptReadyRef.current) {
+      onTranscriptReadyRef.current(finalAnswer)
+    }
+  }, [cleanupLiveSTT])
+
+  /**
+   * Start Listening (mic auto-opens with VAD silence detection)
+   */
+  const startListening = useCallback(async () => {
+    setErrorMessage(null)
+    setTranscript('')
+    setInterimTranscript('')
+    transcriptBufferRef.current = ''
+    hasSpokenRef.current = false
+
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current)
+      silenceTimerRef.current = null
+    }
+
+    if (mode === VOICE_MODES.DEMO) {
+      if (!isSpeechRecognitionSupported) {
+        setErrorMessage('Speech recognition not supported in this browser')
+        setVoiceState(VOICE_STATES.ERROR)
+        onErrorRef.current?.('Speech recognition not supported')
+        return
+      }
+
+      const recognition = createSpeechRecognition()
+      if (!recognition) {
+        setErrorMessage('Failed to create speech recognition')
+        setVoiceState(VOICE_STATES.ERROR)
+        onErrorRef.current?.('Failed to create speech recognition')
+        return
+      }
+
+      recognitionRef.current = recognition
+      let collectedFinal = ''
+
+      // Setup audio analyzer for volume display in demo mode as well
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true },
+        })
+        mediaStreamRef.current = stream
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)()
+        audioContextRef.current = audioCtx
+        const analyser = audioCtx.createAnalyser()
+        analyser.fftSize = 256
+        analyserRef.current = analyser
+        const source = audioCtx.createMediaStreamSource(stream)
+        source.connect(analyser)
+
+        const pcmData = new Uint8Array(analyser.frequencyBinCount)
+        const checkVolume = () => {
+          if (!isMountedRef.current || !analyserRef.current) return
+          analyserRef.current.getByteFrequencyData(pcmData)
+          let sum = 0
+          for (let i = 0; i < pcmData.length; i++) sum += pcmData[i]
+          const avg = sum / pcmData.length
+          const volume = Math.min(100, Math.round((avg / 128) * 100))
+          setAudioVolume(volume)
+
+          // VAD silence detection
+          if (volume > 15) {
+            hasSpokenRef.current = true
+            if (silenceTimerRef.current) {
+              clearTimeout(silenceTimerRef.current)
+              silenceTimerRef.current = null
+            }
+          } else if (hasSpokenRef.current && volume < 10 && !silenceTimerRef.current) {
+            silenceTimerRef.current = setTimeout(() => {
+              if (hasSpokenRef.current && transcriptBufferRef.current.trim().length > 0) {
+                finishSpeaking()
+              }
+            }, 2200)
+          }
+
+          animFrameRef.current = requestAnimationFrame(checkVolume)
+        }
+        checkVolume()
+      } catch (micErr) {
+        // Audio visualization non-fatal in demo mode
+      }
+
+      recognition.onresult = (event) => {
+        let interim = ''
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const res = event.results[i]
+          if (res.isFinal) {
+            collectedFinal += res[0].transcript + ' '
+            transcriptBufferRef.current = collectedFinal.trim()
+            setTranscript(collectedFinal.trim())
+            hasSpokenRef.current = true
+          } else {
+            interim += res[0].transcript
+          }
+        }
+        setInterimTranscript(interim)
+        if (interim.trim().length > 0) {
+          hasSpokenRef.current = true
+        }
+
+        // Reset silence timer on fresh speech
+        if (hasSpokenRef.current) {
+          if (silenceTimerRef.current) {
+            clearTimeout(silenceTimerRef.current)
+            silenceTimerRef.current = null
+          }
+          silenceTimerRef.current = setTimeout(() => {
+            if (hasSpokenRef.current && transcriptBufferRef.current.trim().length > 0) {
+              finishSpeaking()
+            }
+          }, 2200)
+        }
+      }
+
+      recognition.onerror = (event) => {
+        if (event.error === 'no-speech' || event.error === 'aborted') return
+        setErrorMessage(`Recognition error: ${event.error}`)
+        setVoiceState(VOICE_STATES.ERROR)
+        onErrorRef.current?.(event.error)
+      }
+
+      recognition.onend = () => {
+        if (voiceState === VOICE_STATES.LISTENING && recognitionRef.current) {
+          try {
+            recognitionRef.current.start()
+          } catch (e) {}
+        }
+      }
+
+      try {
+        recognition.start()
+        setVoiceState(VOICE_STATES.LISTENING)
+      } catch (e) {
+        setErrorMessage('Failed to start speech recognition')
+        setVoiceState(VOICE_STATES.ERROR)
+        onErrorRef.current?.('Failed to start speech recognition')
+      }
+    } else {
+      // LIVE mode: ElevenLabs real-time STT via WebSocket
+      if (!accessToken) {
+        setErrorMessage('Authentication required for live STT')
+        setVoiceState(VOICE_STATES.ERROR)
+        onErrorRef.current?.('Authentication required')
+        return
+      }
+
+      try {
+        // 1. Microphone permission
+        let stream
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+              sampleRate: 16000,
+            },
+          })
+        } catch (micErr) {
+          setErrorMessage('Microphone access denied')
+          setVoiceState(VOICE_STATES.ERROR)
+          onErrorRef.current?.('Microphone permission denied')
+          return
+        }
+        mediaStreamRef.current = stream
+
+        // 2. Fetch STT token
+        let tokenData
+        try {
+          tokenData = await fetchSttToken(accessToken)
+        } catch (tokenErr) {
+          cleanupLiveSTT()
+          setErrorMessage('Failed to get STT token')
+          setVoiceState(VOICE_STATES.ERROR)
+          onErrorRef.current?.('STT token fetch failed')
+          return
+        }
+
+        if (!tokenData?.token) {
+          cleanupLiveSTT()
+          setErrorMessage('Invalid STT token received')
+          setVoiceState(VOICE_STATES.ERROR)
+          onErrorRef.current?.('Invalid STT token')
+          return
+        }
+
+        // 3. Connect ElevenLabs WebSocket
+        const ws = new WebSocket(
+          buildRealtimeSttUrl(tokenData.websocket_url, tokenData.token)
+        )
+        wsRef.current = ws
+
+        let committedTranscript = ''
+
+        ws.onopen = () => {
+          if (!isMountedRef.current) {
+            ws.close()
+            return
+          }
+          setVoiceState(VOICE_STATES.LISTENING)
+
+          // 4. Setup AudioContext and AnalyserNode
+          const audioContext = new (window.AudioContext || window.webkitAudioContext)({
+            sampleRate: 16000,
+          })
+          audioContextRef.current = audioContext
+
+          const analyser = audioContext.createAnalyser()
+          analyser.fftSize = 256
+          analyserRef.current = analyser
+
+          const source = audioContext.createMediaStreamSource(stream)
+          source.connect(analyser)
+
+          const processor = audioContext.createScriptProcessor(4096, 1, 1)
+          processorRef.current = processor
+
+          // Send PCM chunks
+          processor.onaudioprocess = (e) => {
+            if (ws.readyState !== WebSocket.OPEN) return
+            const inputData = e.inputBuffer.getChannelData(0)
+            const pcmData = new Int16Array(inputData.length)
+            for (let i = 0; i < inputData.length; i++) {
+              const s = Math.max(-1, Math.min(1, inputData[i]))
+              pcmData[i] = s < 0 ? s * 0x8000 : s * 0x7fff
+            }
+            const base64Audio = btoa(
+              String.fromCharCode(...new Uint8Array(pcmData.buffer))
+            )
+            ws.send(JSON.stringify(buildRealtimeAudioMessage(base64Audio)))
+          }
+
+          source.connect(processor)
+          processor.connect(audioContext.destination)
+
+          // Volume animation & VAD
+          const freqData = new Uint8Array(analyser.frequencyBinCount)
+          const checkVolume = () => {
+            if (!isMountedRef.current || !analyserRef.current) return
+            analyserRef.current.getByteFrequencyData(freqData)
+            let sum = 0
+            for (let i = 0; i < freqData.length; i++) sum += freqData[i]
+            const avg = sum / freqData.length
+            const vol = Math.min(100, Math.round((avg / 128) * 100))
+            setAudioVolume(vol)
+
+            if (vol > 14) {
+              hasSpokenRef.current = true
+              if (silenceTimerRef.current) {
+                clearTimeout(silenceTimerRef.current)
+                silenceTimerRef.current = null
+              }
+            } else if (hasSpokenRef.current && vol < 10 && !silenceTimerRef.current) {
+              silenceTimerRef.current = setTimeout(() => {
+                if (hasSpokenRef.current && transcriptBufferRef.current.trim().length > 0) {
+                  finishSpeaking()
+                }
+              }, 2200)
+            }
+
+            animFrameRef.current = requestAnimationFrame(checkVolume)
+          }
+          checkVolume()
+        }
+
+        ws.onmessage = (event) => {
+          if (!isMountedRef.current) return
+          try {
+            const msg = JSON.parse(event.data)
+            if (msg.message_type === 'partial_transcript') {
+              setInterimTranscript(msg.text || '')
+              if ((msg.text || '').trim().length > 0) {
+                hasSpokenRef.current = true
+              }
+            } else if (
+              msg.message_type === 'committed_transcript' ||
+              msg.message_type === 'committed_transcript_with_timestamps'
+            ) {
+              committedTranscript += (msg.text || '') + ' '
+              const final = committedTranscript.trim()
+              transcriptBufferRef.current = final
+              setTranscript(final)
+              setInterimTranscript('')
+              hasSpokenRef.current = true
+
+              // Reset silence timer on committed speech chunk
+              if (silenceTimerRef.current) {
+                clearTimeout(silenceTimerRef.current)
+                silenceTimerRef.current = null
+              }
+              silenceTimerRef.current = setTimeout(() => {
+                if (hasSpokenRef.current && transcriptBufferRef.current.trim().length > 0) {
+                  finishSpeaking()
+                }
+              }, 2200)
+            } else if (typeof msg.error === 'string') {
+              setErrorMessage(`STT error: ${msg.error}`)
+              onErrorRef.current?.(msg.error)
+            }
+          } catch (e) {
+            // Ignore parse errors
+          }
+        }
+
+        ws.onerror = () => {
+          if (!isMountedRef.current) return
+          setErrorMessage('Real-time STT WebSocket connection failed')
+          setVoiceState(VOICE_STATES.ERROR)
+          onErrorRef.current?.('STT WebSocket failed')
+        }
+      } catch (err) {
+        cleanupLiveSTT()
+        setErrorMessage(err.message || 'Failed to start live STT')
+        setVoiceState(VOICE_STATES.ERROR)
+        onErrorRef.current?.(err.message || 'STT initialization failed')
+      }
+    }
+  }, [mode, accessToken, finishSpeaking, cleanupLiveSTT])
+
+  /**
+   * Speak Question via TTS
    */
   const speak = useCallback(
     async (text, turnId) => {
       if (!text?.trim()) return
 
-      if (
-        mode === VOICE_MODES.LIVE &&
-        livePlaybackRef.current?.turnId === turnId
-      ) {
-        return livePlaybackRef.current.promise || undefined
+      currentQuestionTextRef.current = text
+      currentTurnIdRef.current = turnId
+
+      // Stop any current STT or playback
+      cleanupLiveSTT()
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop()
+        } catch (e) {}
       }
 
-      setVoiceState(VOICE_STATES.SPEAKING)
+      setVoiceState(VOICE_STATES.AI_SPEAKING)
       setErrorMessage(null)
+      startAiPulse()
 
       if (mode === VOICE_MODES.DEMO) {
         if (!isSpeechSynthesisSupported) {
           setErrorMessage('Speech synthesis not supported in this browser')
           setVoiceState(VOICE_STATES.ERROR)
-          onError?.('Speech synthesis not supported')
+          onErrorRef.current?.('Speech synthesis not supported')
+          stopAiPulse()
           return
         }
 
         return new Promise((resolve, reject) => {
-          // Cancel any ongoing speech
           window.speechSynthesis.cancel()
 
           const utterance = new SpeechSynthesisUtterance(text)
           utteranceRef.current = utterance
 
-          // Configure voice
           if (voiceRef.current) {
             utterance.voice = voiceRef.current
           }
-          utterance.rate = 0.95 // Slightly slower for interview clarity
+          utterance.rate = 1.0
           utterance.pitch = 1.0
           utterance.volume = 1.0
 
           utterance.onend = () => {
+            stopAiPulse()
+            setAudioVolume(0)
             if (isMountedRef.current) {
               setVoiceState(VOICE_STATES.IDLE)
+              if (autoAdvance) {
+                startListening()
+              }
             }
             resolve()
           }
 
           utterance.onerror = (event) => {
-            // 'canceled' is not a real error — it means we intentionally stopped
+            stopAiPulse()
+            setAudioVolume(0)
             if (event.error === 'canceled') {
-              if (isMountedRef.current) {
-                setVoiceState(VOICE_STATES.IDLE)
-              }
+              if (isMountedRef.current) setVoiceState(VOICE_STATES.IDLE)
               resolve()
               return
             }
-
             if (isMountedRef.current) {
               setErrorMessage(`Speech error: ${event.error}`)
               setVoiceState(VOICE_STATES.ERROR)
             }
-            onError?.(event.error)
+            onErrorRef.current?.(event.error)
             reject(new Error(event.error))
           }
 
           window.speechSynthesis.speak(utterance)
         })
       } else {
-        // LIVE mode: Fetch audio from backend TTS endpoint
+        // LIVE mode: ElevenLabs via backend TTS endpoint
         if (!interviewId || !turnId || !accessToken) {
           setErrorMessage('Missing interview context for live TTS')
           setVoiceState(VOICE_STATES.ERROR)
-          onError?.('Missing interview context')
+          onErrorRef.current?.('Missing interview context')
+          stopAiPulse()
           return
         }
 
-        // Replace any older turn's request/audio and track this attempt.
         cleanupLiveAudio()
         currentTurnIdRef.current = turnId
         const abortController = new AbortController()
         liveTtsAbortRef.current = abortController
 
-        const playbackAttempt = {
-          turnId,
-          promise: null,
-        }
+        const playbackAttempt = { turnId, promise: null }
         livePlaybackRef.current = playbackAttempt
 
         const playbackPromise = (async () => {
@@ -359,9 +767,7 @@ export function useVoiceInterview({
               throw new Error(errorData.detail || `TTS request failed: ${response.status}`)
             }
 
-            if (currentTurnIdRef.current !== turnId || !isMountedRef.current) {
-              return
-            }
+            if (currentTurnIdRef.current !== turnId || !isMountedRef.current) return
 
             const audioBlob = await response.blob()
             const audioUrl = URL.createObjectURL(audioBlob)
@@ -387,7 +793,7 @@ export function useVoiceInterview({
               audio.onplaying = () => {
                 if (isMountedRef.current && currentTurnIdRef.current === turnId) {
                   setErrorMessage(null)
-                  setVoiceState(VOICE_STATES.SPEAKING)
+                  setVoiceState(VOICE_STATES.AI_SPEAKING)
                 }
               }
               audio.onended = () => settle(resolve)
@@ -400,29 +806,26 @@ export function useVoiceInterview({
             cleanupLiveAudio()
             if (isMountedRef.current && isCurrentTurn) {
               setVoiceState(VOICE_STATES.IDLE)
+              if (autoAdvance) {
+                startListening()
+              }
             }
           } catch (err) {
             if (err?.name === 'AbortError') return
-
             if (isAutoplayBlockedError(err)) {
-              // Expected browser policy outcome. Keep the manual button available
-              // without showing a persistent false failure.
-              const isCurrentTurn = currentTurnIdRef.current === turnId
               cleanupLiveAudio()
-              if (isMountedRef.current && isCurrentTurn) {
+              if (isMountedRef.current && currentTurnIdRef.current === turnId) {
                 setErrorMessage(null)
                 setVoiceState(VOICE_STATES.IDLE)
               }
               return
             }
-
-            const isCurrentTurn = currentTurnIdRef.current === turnId
             cleanupLiveAudio()
-            if (isMountedRef.current && isCurrentTurn) {
+            if (isMountedRef.current && currentTurnIdRef.current === turnId) {
               setErrorMessage(err.message || 'Failed to play audio')
               setVoiceState(VOICE_STATES.ERROR)
             }
-            onError?.(err.message || 'Audio playback failed')
+            onErrorRef.current?.(err.message || 'Audio playback failed')
           } finally {
             if (liveTtsAbortRef.current === abortController) {
               liveTtsAbortRef.current = null
@@ -437,390 +840,115 @@ export function useVoiceInterview({
         return playbackPromise
       }
     },
-    [mode, interviewId, accessToken, onError, cleanupLiveAudio]
+    [
+      mode,
+      interviewId,
+      accessToken,
+      autoAdvance,
+      startListening,
+      startAiPulse,
+      stopAiPulse,
+      cleanupLiveAudio,
+      cleanupLiveSTT,
+    ]
   )
 
   /**
-   * Stop speaking
+   * Stop Speaking
    */
   const stopSpeaking = useCallback(() => {
+    stopAiPulse()
     if (mode === VOICE_MODES.DEMO && isSpeechSynthesisSupported) {
       window.speechSynthesis.cancel()
     } else if (mode === VOICE_MODES.LIVE) {
       cleanupLiveAudio()
     }
     setVoiceState(VOICE_STATES.IDLE)
-  }, [mode, cleanupLiveAudio])
+    setAudioVolume(0)
+  }, [mode, stopAiPulse, cleanupLiveAudio])
 
   /**
-   * Start listening / recording
-   * DEMO mode: Web Speech API
-   * LIVE mode: ElevenLabs real-time STT via WebSocket
+   * Barge-in / Interrupt (Stops AI speech immediately & opens mic)
    */
-  const startListening = useCallback(async () => {
-    setErrorMessage(null)
-    setTranscript('')
-    setInterimTranscript('')
-
-    if (mode === VOICE_MODES.DEMO) {
-      if (!isSpeechRecognitionSupported) {
-        setErrorMessage('Speech recognition not supported in this browser')
-        setVoiceState(VOICE_STATES.ERROR)
-        onError?.('Speech recognition not supported')
-        return
-      }
-
-      const recognition = createSpeechRecognition()
-      if (!recognition) {
-        setErrorMessage('Failed to create speech recognition')
-        setVoiceState(VOICE_STATES.ERROR)
-        onError?.('Failed to create speech recognition')
-        return
-      }
-
-      recognitionRef.current = recognition
-
-      let finalTranscript = ''
-
-      recognition.onresult = (event) => {
-        let interim = ''
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const result = event.results[i]
-          if (result.isFinal) {
-            finalTranscript += result[0].transcript + ' '
-            setTranscript(finalTranscript.trim())
-          } else {
-            interim += result[0].transcript
-          }
-        }
-        setInterimTranscript(interim)
-      }
-
-      recognition.onerror = (event) => {
-        // 'no-speech' and 'aborted' are not critical errors
-        if (event.error === 'no-speech' || event.error === 'aborted') {
-          return
-        }
-
-        setErrorMessage(`Recognition error: ${event.error}`)
-        setVoiceState(VOICE_STATES.ERROR)
-        onError?.(event.error)
-      }
-
-      recognition.onend = () => {
-        // If we're still in LISTENING state, the recognition ended unexpectedly
-        // This can happen due to silence timeout — restart if needed
-        if (voiceState === VOICE_STATES.LISTENING && recognitionRef.current) {
-          try {
-            recognitionRef.current.start()
-          } catch (e) {
-            // Recognition might have been explicitly stopped
-          }
-        }
-      }
-
-      try {
-        recognition.start()
-        setVoiceState(VOICE_STATES.LISTENING)
-      } catch (e) {
-        setErrorMessage('Failed to start speech recognition')
-        setVoiceState(VOICE_STATES.ERROR)
-        onError?.('Failed to start speech recognition')
-      }
-    } else {
-      // LIVE mode: ElevenLabs real-time STT via WebSocket
-      if (!accessToken) {
-        setErrorMessage('Authentication required for live STT')
-        setVoiceState(VOICE_STATES.ERROR)
-        onError?.('Authentication required')
-        return
-      }
-
-      try {
-        // 1. Request microphone permission with echo cancellation
-        let stream
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true,
-              sampleRate: 16000,
-            },
-          })
-        } catch (micErr) {
-          setErrorMessage('Microphone access denied')
-          setVoiceState(VOICE_STATES.ERROR)
-          onError?.('Microphone permission denied')
-          return
-        }
-        mediaStreamRef.current = stream
-
-        // 2. Fetch single-use STT token from backend
-        let tokenData
-        try {
-          tokenData = await fetchSttToken(accessToken)
-        } catch (tokenErr) {
-          cleanupLiveSTT()
-          setErrorMessage('Failed to get STT token')
-          setVoiceState(VOICE_STATES.ERROR)
-          onError?.('STT token fetch failed')
-          return
-        }
-
-        if (!tokenData?.token) {
-          cleanupLiveSTT()
-          setErrorMessage('Invalid STT token received')
-          setVoiceState(VOICE_STATES.ERROR)
-          onError?.('Invalid STT token')
-          return
-        }
-
-        // 3. Connect to ElevenLabs WebSocket with single-use token
-        const ws = new WebSocket(
-          buildRealtimeSttUrl(tokenData.websocket_url, tokenData.token)
-        )
-        wsRef.current = ws
-
-        let committedTranscript = ''
-
-        ws.onopen = () => {
-          if (!isMountedRef.current) {
-            ws.close()
-            return
-          }
-          setVoiceState(VOICE_STATES.LISTENING)
-
-          // 4. Set up audio processing
-          const audioContext = new AudioContext({ sampleRate: 16000 })
-          audioContextRef.current = audioContext
-
-          const source = audioContext.createMediaStreamSource(stream)
-          const processor = audioContext.createScriptProcessor(4096, 1, 1)
-          processorRef.current = processor
-
-          processor.onaudioprocess = (e) => {
-            if (ws.readyState !== WebSocket.OPEN) return
-
-            const inputData = e.inputBuffer.getChannelData(0)
-            // Convert Float32 to 16-bit PCM
-            const pcmData = new Int16Array(inputData.length)
-            for (let i = 0; i < inputData.length; i++) {
-              const s = Math.max(-1, Math.min(1, inputData[i]))
-              pcmData[i] = s < 0 ? s * 0x8000 : s * 0x7fff
-            }
-
-            // Send audio chunk as base64
-            const base64Audio = btoa(
-              String.fromCharCode(...new Uint8Array(pcmData.buffer))
-            )
-            ws.send(
-              JSON.stringify(buildRealtimeAudioMessage(base64Audio))
-            )
-          }
-
-          source.connect(processor)
-          processor.connect(audioContext.destination)
-        }
-
-        ws.onmessage = (event) => {
-          if (!isMountedRef.current) return
-
-          try {
-            const msg = JSON.parse(event.data)
-
-            if (msg.message_type === 'partial_transcript') {
-              // Interim/partial result
-              setInterimTranscript(msg.text || '')
-            } else if (
-              msg.message_type === 'committed_transcript' ||
-              msg.message_type === 'committed_transcript_with_timestamps'
-            ) {
-              // Final committed segment
-              committedTranscript += (msg.text || '') + ' '
-              const finalTranscript = committedTranscript.trim()
-              setTranscript(finalTranscript)
-              setInterimTranscript('')
-
-              if (sttFinalizeRef.current) {
-                const finalize = sttFinalizeRef.current
-                sttFinalizeRef.current = null
-                finalize(finalTranscript)
-              }
-            } else if (typeof msg.error === 'string') {
-              console.error('ElevenLabs STT error:', msg)
-              cleanupLiveSTT()
-              setErrorMessage(msg.error)
-              setVoiceState(VOICE_STATES.ERROR)
-              onError?.(msg.error)
-            }
-          } catch (parseErr) {
-            console.error('Failed to parse STT message:', parseErr)
-          }
-        }
-
-        ws.onerror = (err) => {
-          console.error('WebSocket error:', err)
-          cleanupLiveSTT()
-          if (isMountedRef.current) {
-            setErrorMessage('STT connection error')
-            setVoiceState(VOICE_STATES.ERROR)
-          }
-          onError?.('WebSocket error')
-        }
-
-        ws.onclose = (event) => {
-          if (wsRef.current === ws) {
-            wsRef.current = null
-          }
-          if (sttFinalizeRef.current) {
-            const finalize = sttFinalizeRef.current
-            sttFinalizeRef.current = null
-            finalize(committedTranscript.trim())
-          }
-          if (isMountedRef.current && event.code !== 1000) {
-            setErrorMessage('STT connection closed unexpectedly')
-            setVoiceState(VOICE_STATES.ERROR)
-          }
-        }
-      } catch (err) {
-        cleanupLiveSTT()
-        setErrorMessage(err.message || 'Failed to start live STT')
-        setVoiceState(VOICE_STATES.ERROR)
-        onError?.(err.message)
-      }
-    }
-  }, [mode, accessToken, onError, voiceState, cleanupLiveSTT])
+  const interrupt = useCallback(() => {
+    stopSpeaking()
+    startListening()
+  }, [stopSpeaking, startListening])
 
   /**
-   * Stop listening and finalize transcript
+   * Toggle Microphone Mute
+   */
+  const toggleMute = useCallback(() => {
+    setIsMuted((prev) => {
+      const next = !prev
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getAudioTracks().forEach((track) => {
+          track.enabled = !next
+        })
+      }
+      return next
+    })
+  }, [])
+
+  /**
+   * Replay Current Question
+   */
+  const replayQuestion = useCallback(
+    (text, turnId) => {
+      const qText = text || currentQuestionTextRef.current
+      const tId = turnId || currentTurnIdRef.current
+      if (qText) {
+        speak(qText, tId)
+      }
+    },
+    [speak]
+  )
+
+  /**
+   * Stop Listening
    */
   const stopListening = useCallback(() => {
-    setVoiceState(VOICE_STATES.PROCESSING)
-    setInterimTranscript('')
-
-    if (mode === VOICE_MODES.DEMO) {
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop()
-        } catch (e) {
-          // Ignore errors during stop
-        }
-        recognitionRef.current = null
-      }
-
-      // Browser recognition delivers its final result asynchronously on stop.
-      setTimeout(() => {
-        if (!isMountedRef.current) return
-        setVoiceState(VOICE_STATES.IDLE)
-        setTranscript((currentTranscript) => {
-          if (currentTranscript.trim()) {
-            onTranscriptReady?.(currentTranscript.trim())
-          }
-          return currentTranscript
-        })
-      }, 300)
-      return
-    }
-
-    const ws = wsRef.current
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      cleanupLiveSTT()
-      setVoiceState(VOICE_STATES.IDLE)
-      return
-    }
-
-    // Stop producing new audio while leaving the socket open for the final result.
-    if (processorRef.current) {
-      processorRef.current.disconnect()
-      processorRef.current = null
-    }
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((track) => track.stop())
-      mediaStreamRef.current = null
-    }
-    if (audioContextRef.current) {
-      audioContextRef.current.close().catch(() => {})
-      audioContextRef.current = null
-    }
-
-    const finish = (finalTranscript) => {
-      cleanupLiveSTT()
-      if (!isMountedRef.current) return
-      setVoiceState(VOICE_STATES.IDLE)
-      if (finalTranscript) {
-        onTranscriptReady?.(finalTranscript)
-      }
-    }
-
-    sttFinalizeRef.current = finish
-    ws.send(JSON.stringify(buildRealtimeAudioMessage('', true)))
-
-    // A provider/network failure must not leave the microphone open forever.
-    sttTimeoutRef.current = setTimeout(() => {
-      sttTimeoutRef.current = null
-      if (sttFinalizeRef.current === finish) {
-        sttFinalizeRef.current = null
-        setTranscript((currentTranscript) => {
-          finish(currentTranscript.trim())
-          return currentTranscript
-        })
-      }
-    }, 5000)
-  }, [mode, onTranscriptReady, cleanupLiveSTT])
-
-  /**
-   * Cancel listening without finalizing
-   */
-  const cancelListening = useCallback(() => {
-    if (mode === VOICE_MODES.DEMO && recognitionRef.current) {
+    cleanupLiveSTT()
+    if (recognitionRef.current) {
       try {
         recognitionRef.current.stop()
-      } catch (e) {
-        // Ignore errors during stop
-      }
+      } catch (e) {}
       recognitionRef.current = null
-    } else if (mode === VOICE_MODES.LIVE) {
-      cleanupLiveSTT()
     }
+    setVoiceState(VOICE_STATES.IDLE)
+    setAudioVolume(0)
+  }, [cleanupLiveSTT])
 
+  /**
+   * Reset entire voice state
+   */
+  const resetVoice = useCallback(() => {
+    cleanupAllAudio()
     setVoiceState(VOICE_STATES.IDLE)
     setTranscript('')
     setInterimTranscript('')
-  }, [mode, cleanupLiveSTT])
-
-  /**
-   * Reset the voice state
-   */
-  const reset = useCallback(() => {
-    stopSpeaking()
-    cancelListening()
+    setAudioVolume(0)
     setErrorMessage(null)
-    setVoiceState(VOICE_STATES.IDLE)
-  }, [stopSpeaking, cancelListening])
+  }, [cleanupAllAudio])
 
   return {
-    // State
     voiceState,
+    status: voiceState, // Convenient alias for visualizer
     transcript,
     interimTranscript,
+    audioVolume,
+    isMuted,
     isSupported,
     errorMessage,
-
-    // State checks
-    isIdle: voiceState === VOICE_STATES.IDLE,
-    isSpeaking: voiceState === VOICE_STATES.SPEAKING,
-    isListening: voiceState === VOICE_STATES.LISTENING,
-    isProcessing: voiceState === VOICE_STATES.PROCESSING,
-    hasError: voiceState === VOICE_STATES.ERROR,
-
-    // Actions
     speak,
     stopSpeaking,
     startListening,
     stopListening,
-    cancelListening,
-    reset,
+    finishSpeaking,
+    interrupt,
+    toggleMute,
+    replayQuestion,
+    resetVoice,
   }
 }
 

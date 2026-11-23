@@ -1,4 +1,4 @@
-import { Bell, ChevronDown, LogOut, Menu, Settings, User } from 'lucide-react'
+import { Bell, ChevronDown, ChevronRight, LogOut, Menu, Settings, User } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../../context/AuthContext'
@@ -14,7 +14,7 @@ function IdentitySkeleton() {
   )
 }
 
-export default function TopBar({ title, breadcrumb, onMenuClick }) {
+export default function TopBar({ title, breadcrumbs, breadcrumb, onMenuClick }) {
   const { user, profile, loading, profileLoading, isConfigured, isDemoMode, signOut } = useAuth()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
@@ -48,9 +48,16 @@ export default function TopBar({ title, breadcrumb, onMenuClick }) {
     navigate('/login', { replace: true })
   }
 
+  // Support both array breadcrumbs and legacy string breadcrumb
+  const crumbs = Array.isArray(breadcrumbs)
+    ? breadcrumbs
+    : breadcrumb
+    ? [{ label: breadcrumb }]
+    : []
+
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#070B16]/80 backdrop-blur-md">
-      <div className="flex items-center justify-between gap-4 px-4 py-4 md:px-6">
+    <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#070B16]/85 backdrop-blur-md">
+      <div className="flex items-center justify-between gap-4 px-4 py-3.5 md:px-8 max-w-7xl mx-auto w-full">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -61,8 +68,23 @@ export default function TopBar({ title, breadcrumb, onMenuClick }) {
             <Menu className="h-5 w-5" />
           </button>
           <div className="min-w-0">
-            {breadcrumb ? <p className="mb-0.5 truncate text-xs text-slate-500">{breadcrumb}</p> : null}
-            <h1 className="truncate font-[family-name:var(--font-display)] text-xl font-semibold tracking-tight text-white md:text-2xl">
+            {crumbs.length > 0 && (
+              <nav aria-label="Breadcrumb" className="mb-0.5 flex items-center gap-1.5 text-xs text-slate-400">
+                {crumbs.map((crumb, idx) => (
+                  <span key={idx} className="flex items-center gap-1.5 truncate">
+                    {idx > 0 && <ChevronRight className="h-3 w-3 text-slate-600 shrink-0" />}
+                    {crumb.to ? (
+                      <Link to={crumb.to} className="hover:text-slate-200 transition-colors">
+                        {crumb.label}
+                      </Link>
+                    ) : (
+                      <span className="text-slate-500 font-medium">{crumb.label}</span>
+                    )}
+                  </span>
+                ))}
+              </nav>
+            )}
+            <h1 className="truncate font-[family-name:var(--font-display)] text-lg font-bold tracking-tight text-white md:text-xl">
               {title}
             </h1>
           </div>
@@ -71,8 +93,8 @@ export default function TopBar({ title, breadcrumb, onMenuClick }) {
         <div className="flex items-center gap-2 sm:gap-3">
           <button
             type="button"
-            className="relative rounded-xl border border-slate-800 bg-card p-2.5 text-slate-300 transition hover:border-violet-500/30 hover:text-white"
-            aria-label="Notifications (decorative)"
+            className="relative rounded-xl border border-slate-800 bg-[#10182A] p-2.5 text-slate-300 transition hover:border-violet-500/30 hover:text-white"
+            aria-label="Notifications"
           >
             <Bell className="h-4 w-4" />
             <span className="absolute top-2 right-2 h-1.5 w-1.5 rounded-full bg-cyan-400" />
@@ -86,10 +108,14 @@ export default function TopBar({ title, breadcrumb, onMenuClick }) {
               aria-label="Account menu"
               aria-expanded={open}
             >
-              {identityLoading ? <IdentitySkeleton /> : (
+              {identityLoading ? (
+                <IdentitySkeleton />
+              ) : (
                 <>
                   <Avatar name={name} size="sm" />
-                  <span className="hidden max-w-32 truncate text-sm text-slate-200 sm:inline">{name}</span>
+                  <span className="hidden max-w-32 truncate text-sm text-slate-200 sm:inline">
+                    {name}
+                  </span>
                   <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
                 </>
               )}
@@ -98,39 +124,45 @@ export default function TopBar({ title, breadcrumb, onMenuClick }) {
             {open && !identityLoading ? (
               <div className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-slate-800 bg-[#0B1020] shadow-xl">
                 <div className="border-b border-slate-800 px-4 py-3">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Signed in as
+                  </p>
                   <p className="truncate text-sm font-medium text-white">{name}</p>
-                  <p className="truncate text-xs text-slate-400">{email}</p>
-                  {isDemoMode ? <p className="mt-1 text-[10px] uppercase tracking-wide text-cyan-400">Demo mode</p> : null}
-                  {signOutError ? <p className="mt-1 text-xs text-rose-300">{signOutError}</p> : null}
+                  {email ? <p className="truncate text-xs text-slate-400">{email}</p> : null}
                 </div>
-                <Link
-                  to="/profile"
-                  onClick={() => setOpen(false)}
-                  className="flex items-center gap-2 px-4 py-2.5 text-sm text-slate-200 transition hover:bg-[#10182A]"
-                >
-                  <User className="h-4 w-4 text-slate-400" />
-                  My Profile
-                </Link>
-                {!isDemoMode ? (
+
+                <div className="p-1">
+                  <Link
+                    to="/profile"
+                    onClick={() => setOpen(false)}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+                  >
+                    <User className="h-4 w-4 text-slate-400" />
+                    My Profile
+                  </Link>
                   <Link
                     to="/account-settings"
                     onClick={() => setOpen(false)}
-                    className="flex items-center gap-2 px-4 py-2.5 text-sm text-slate-200 transition hover:bg-[#10182A]"
+                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
                   >
                     <Settings className="h-4 w-4 text-slate-400" />
                     Account Settings
                   </Link>
-                ) : null}
-                <div className="border-t border-slate-800 px-4 py-2">
+                </div>
+
+                <div className="border-t border-slate-800 p-1">
                   <button
                     type="button"
                     onClick={handleSignOut}
                     disabled={signingOut}
-                    className="flex w-full items-center gap-2 text-sm text-rose-300 transition hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-red-300 transition hover:bg-red-500/10 disabled:opacity-50"
                   >
-                    <LogOut className="h-4 w-4" />
-                    {signingOut ? 'Signing out…' : 'Sign Out'}
+                    <LogOut className="h-4 w-4 text-red-400" />
+                    {signingOut ? 'Signing out…' : 'Sign out'}
                   </button>
+                  {signOutError ? (
+                    <p className="px-3 py-1.5 text-xs text-red-400">{signOutError}</p>
+                  ) : null}
                 </div>
               </div>
             ) : null}

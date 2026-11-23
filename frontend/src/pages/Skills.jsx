@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from 'react'
-import { Sparkles, Target, Award, Loader2, CheckCircle2, TrendingUp, BookOpen } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Sparkles, Target, Award, Loader2, CheckCircle2, TrendingUp, BookOpen, ArrowRight } from 'lucide-react'
 import Card from '../components/ui/Card'
 import Badge from '../components/ui/Badge'
 import ProgressBar from '../components/ui/ProgressBar'
@@ -149,6 +150,15 @@ export default function Skills() {
                         <p className="text-xs text-slate-400">{skill.description}</p>
                       )}
                       <ProgressBar value={skill.score} label={`${skill.score}% proficiency`} />
+                      <div className="flex justify-end pt-1">
+                        <Link
+                          to={`/interview/setup?skill=${encodeURIComponent(skill.name)}`}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-violet-400 hover:text-violet-300 transition"
+                        >
+                          <span>Practice this skill</span>
+                          <ArrowRight className="h-3 w-3" />
+                        </Link>
+                      </div>
                     </div>
                   ))}
                 </div>

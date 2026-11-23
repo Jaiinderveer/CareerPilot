@@ -175,23 +175,26 @@ export default function Dashboard() {
       </div>
 
       {/* Practice Interview CTA Banner */}
-      <Card className="p-6 bg-gradient-to-br from-violet-950/40 via-[#10182A] to-[#10182A] border-violet-500/30">
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div className="space-y-2">
-            <Badge tone="primary">AI Interview Orchestrator</Badge>
-            <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold text-white">
-              Adaptive Technical Mock Interviews
+      <Card className="p-6 md:p-8 bg-gradient-to-br from-violet-950/60 via-[#0e1629] to-[#070B16] border-violet-500/40 shadow-xl shadow-violet-900/10">
+        <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Badge tone="primary">Live Conversational Voice Interview</Badge>
+              <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+            </div>
+            <h3 className="font-[family-name:var(--font-display)] text-xl md:text-2xl font-bold text-white">
+              Practice Hands-Free Live Mock Interviews
             </h3>
-            <p className="text-sm text-slate-300 max-w-2xl">
-              Simulate realistic company technical rounds with voice transcription, dynamic follow-up
-              probing, and criterion-level rubric feedback powered by Gemini and ElevenLabs.
+            <p className="text-sm text-slate-300 max-w-2xl leading-relaxed">
+              Experience realistic back-and-forth technical interviews with real-time speech synthesis and transcription powered by ElevenLabs and Gemini. Receive instant rubric-based evaluation reports.
             </p>
           </div>
           <Link
             to="/interview/setup"
-            className="inline-flex items-center gap-2 self-start rounded-xl bg-gradient-to-r from-violet-600 to-cyan-600 px-5 py-3 text-sm font-medium text-white shadow-lg shadow-violet-500/20 transition hover:from-violet-500 hover:to-cyan-500 shrink-0"
+            className="inline-flex items-center justify-center gap-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 px-6 py-3.5 text-sm font-semibold text-white shadow-xl shadow-violet-600/30 transition hover:from-violet-500 hover:to-cyan-400 shrink-0"
           >
-            Start Mock Interview
+            <Sparkles className="h-4 w-4" />
+            <span>Start Live Voice Interview</span>
             <ArrowRight className="h-4 w-4" />
           </Link>
         </div>
@@ -219,11 +222,21 @@ export default function Dashboard() {
                 }))
               : DEFAULT_SKILL_OVERVIEW
             ).map((skill) => (
-              <ProgressBar
-                key={skill.name}
-                value={skill.score}
-                label={`${skill.name} · ${skill.note}`}
-              />
+              <div key={skill.name} className="space-y-1.5 p-3 rounded-xl bg-[#0B1020] border border-slate-800/80">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-200">{skill.name}</span>
+                  <Link
+                    to={`/interview/setup?skill=${encodeURIComponent(skill.name)}`}
+                    className="text-[11px] font-medium text-violet-400 hover:text-violet-300 transition"
+                  >
+                    Practice →
+                  </Link>
+                </div>
+                <ProgressBar
+                  value={skill.score}
+                  label={`${skill.note} (${skill.score}%)`}
+                />
+              </div>
             ))}
           </div>
         </Card>
@@ -274,46 +287,49 @@ export default function Dashboard() {
             </div>
           ) : (
             <div className="space-y-3">
-              {interviews.slice(0, 4).map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#0B1020] p-3 text-sm"
-                >
-                  <div className="min-w-0">
-                    <p className="font-medium text-slate-100 truncate">
-                      {item.role || 'General Technical Round'}
-                    </p>
-                    <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
-                      <Clock className="h-3 w-3" />
-                      {new Date(item.created_at).toLocaleDateString('en-IN', {
-                        day: 'numeric',
-                        month: 'short',
-                      })}
-                      <span>•</span>
-                      <span>{item.round || 'Technical'}</span>
-                    </p>
-                  </div>
-                  <div>
-                    {item.status === 'completed' ? (
-                      <Link
-                        to={`/interview/${item.id}/report`}
-                        className="rounded-lg bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
-                      >
-                        View Report
-                      </Link>
-                    ) : item.status === 'active' ? (
-                      <Link
-                        to={`/interview/${item.id}`}
-                        className="rounded-lg bg-cyan-500/10 px-2.5 py-1 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20"
-                      >
-                        Resume
-                      </Link>
-                    ) : (
-                      <Badge tone="muted">{item.status}</Badge>
-                    )}
-                  </div>
-                </div>
-              ))}
+              {interviews.slice(0, 4).map((item) => {
+                const targetLink =
+                  item.status === 'completed'
+                    ? `/interview/${item.id}/report`
+                    : `/interview/${item.id}`
+                return (
+                  <Link
+                    key={item.id}
+                    to={targetLink}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#0B1020] p-3 text-sm transition hover:border-violet-500/40 hover:bg-slate-800/40 group"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-slate-100 group-hover:text-white truncate">
+                        {item.role || 'General Technical Round'}
+                      </p>
+                      <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
+                        <Clock className="h-3 w-3" />
+                        {new Date(item.created_at).toLocaleDateString('en-IN', {
+                          day: 'numeric',
+                          month: 'short',
+                        })}
+                        <span>•</span>
+                        <span>{item.round || 'Technical'}</span>
+                      </p>
+                    </div>
+                    <div>
+                      {item.status === 'completed' ? (
+                        <span className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 text-xs font-medium text-emerald-300">
+                          View Report →
+                        </span>
+                      ) : item.status === 'active' ? (
+                        <span className="rounded-lg bg-cyan-500/10 border border-cyan-500/20 px-2.5 py-1 text-xs font-medium text-cyan-300">
+                          Resume →
+                        </span>
+                      ) : (
+                        <span className="rounded-lg bg-violet-500/10 border border-violet-500/20 px-2.5 py-1 text-xs font-medium text-violet-300">
+                          Start →
+                        </span>
+                      )}
+                    </div>
+                  </Link>
+                )
+              })}
             </div>
           )}
         </Card>
@@ -344,9 +360,17 @@ export default function Dashboard() {
                       {job.recruiter?.name || 'Partner Recruiter'} · {job.location || 'Multiple'}
                     </p>
                   </div>
-                  <Badge tone="secondary">
-                    {job.job_type === 'internship' ? 'Internship' : 'Full-Time'}
-                  </Badge>
+                  <div className="flex items-center gap-2">
+                    <Link
+                      to={`/interview/setup?role=${encodeURIComponent(job.title)}`}
+                      className="rounded-lg bg-violet-600/15 border border-violet-500/30 px-2 py-1 text-[11px] font-medium text-violet-300 hover:bg-violet-600/25 transition"
+                    >
+                      Practice
+                    </Link>
+                    <Badge tone="secondary">
+                      {job.job_type === 'internship' ? 'Internship' : 'Full-Time'}
+                    </Badge>
+                  </div>
                 </div>
               </div>
             ))}

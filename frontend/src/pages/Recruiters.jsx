@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ExternalLink, RefreshCw } from 'lucide-react'
+import { ArrowLeft, ExternalLink, RefreshCw, Sparkles } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import Card from '../components/ui/Card'
@@ -86,33 +86,29 @@ function RecruiterCard({ recruiter }) {
         Official company career information. This record does not confirm GNDEC placement participation.
       </p>
 
-      <div className="mt-auto flex flex-wrap gap-3 pt-5">
+      <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
+        <Link
+          to={`/interview/setup?companyId=${recruiter.id}&role=${encodeURIComponent(recruiter.name + ' Candidate')}`}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-violet-500/30 bg-violet-500/15 px-3 py-2 text-xs font-semibold text-violet-200 transition hover:bg-violet-500/25 hover:text-white"
+        >
+          <Sparkles className="h-3.5 w-3.5 text-violet-400" />
+          <span>Practice</span>
+        </Link>
         <Link
           to={`/recruiters/${recruiter.id}`}
-          className="inline-flex items-center rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-sm text-violet-200 transition hover:border-violet-400/50 hover:text-white"
+          className="inline-flex items-center rounded-xl border border-slate-700 bg-[#0B1020] px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
         >
-          View details
+          Details
         </Link>
         {websiteUrl ? (
           <a
             href={websiteUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-[#0B1020] px-3 py-2 text-sm text-cyan-300 transition hover:border-cyan-500/40 hover:text-cyan-200"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0B1020] px-3 py-2 text-xs text-cyan-300 transition hover:border-cyan-500/40 hover:text-cyan-200"
           >
-            Official site
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
-        ) : null}
-        {sourceUrl && sourceUrl !== websiteUrl ? (
-          <a
-            href={sourceUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-[#0B1020] px-3 py-2 text-sm text-slate-300 transition hover:border-slate-500 hover:text-white"
-          >
-            Source
-            <ExternalLink className="h-3.5 w-3.5" />
+            Site
+            <ExternalLink className="h-3 w-3" />
           </a>
         ) : null}
       </div>
@@ -150,11 +146,18 @@ function RecruiterDetail({ recruiter, onRetry }) {
             <h1 className="font-[family-name:var(--font-display)] text-2xl font-semibold text-white">
               {recruiter.name}
             </h1>
-            <div className="mt-3 flex flex-wrap gap-2">
+            <div className="mt-3 flex flex-wrap items-center gap-2">
               <Badge tone="muted">General career resource</Badge>
               <Badge tone={recruiter.verification_status === 'verified' ? 'success' : 'muted'}>
                 {recruiter.verification_status === 'verified' ? 'Official source identity' : recruiter.verification_status}
               </Badge>
+              <Link
+                to={`/interview/setup?companyId=${recruiter.id}&role=${encodeURIComponent(recruiter.name + ' Candidate')}`}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/30 px-3 py-1 text-xs font-semibold text-violet-200 transition"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-violet-400" />
+                <span>Practice Mock Interview</span>
+              </Link>
             </div>
           </div>
         </div>

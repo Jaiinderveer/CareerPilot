@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ExternalLink, Building2, MapPin, Loader2, Sparkles } from 'lucide-react'
 import Card from '../components/ui/Card'
 import Badge from '../components/ui/Badge'
@@ -193,15 +194,24 @@ export default function Internships() {
                 <p>Eligibility: <span className="text-slate-300">{job.eligibility}</span></p>
               </div>
 
-              <a
-                href={job.applyUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-auto inline-flex items-center gap-2 self-start rounded-xl border border-slate-700 bg-[#0B1020] px-3.5 py-2 text-sm text-cyan-300 transition hover:border-cyan-500/40 hover:text-cyan-200"
-              >
-                View Role Details
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
+              <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
+                <Link
+                  to={`/interview/setup?role=${encodeURIComponent(job.role)}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/30 px-3.5 py-2 text-xs font-semibold text-violet-200 transition"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-violet-400" />
+                  <span>Practice for this role</span>
+                </Link>
+                <a
+                  href={job.applyUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0B1020] px-3.5 py-2 text-xs text-cyan-300 transition hover:border-cyan-500/40 hover:text-cyan-200"
+                >
+                  <span>Apply</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
             </Card>
           ))}
         </div>

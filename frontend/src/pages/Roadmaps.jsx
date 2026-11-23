@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Map, CheckCircle2, ChevronRight, BookOpen, Sparkles } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Map, CheckCircle2, ChevronRight, BookOpen, Sparkles, ArrowRight } from 'lucide-react'
 import Card from '../components/ui/Card'
 import Badge from '../components/ui/Badge'
 import ProgressBar from '../components/ui/ProgressBar'
@@ -130,6 +131,17 @@ export default function Roadmaps() {
                   </li>
                 ))}
               </ul>
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between">
+              <span className="text-xs text-slate-500">{roadmap.modules} milestones</span>
+              <Link
+                to={`/interview/setup?skill=${encodeURIComponent(roadmap.category || roadmap.title)}`}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/30 px-3 py-1.5 text-xs font-semibold text-violet-300 transition"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Practice this track</span>
+              </Link>
             </div>
           </Card>
         ))}

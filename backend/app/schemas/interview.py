@@ -120,6 +120,7 @@ class AnswerResponse(BaseModel):
     next_action: NextAction
     next_turn: TurnResponse | None = None
     tts_audio_url: str | None = None
+    spoken_feedback: str | None = None
 
 
 class TopicResult(BaseModel):

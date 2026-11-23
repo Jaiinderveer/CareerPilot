@@ -194,6 +194,7 @@ For each criterion, provide:
 Respond with JSON in this exact format:
 {{
     "overall_score": 0.75,
+    "spoken_feedback": "A concise 1-2 sentence conversational acknowledgment of the candidate's answer before asking the next question.",
     "criterion_results": [
         {{
             "criterion_id": "criterion_id_here",
@@ -253,8 +254,13 @@ The overall_score should be between 0.0 and 1.0.
             overall_score = 0.5
         overall_score = max(0.0, min(1.0, float(overall_score)))
 
+        spoken_feedback = str(result.get('spoken_feedback', '')).strip()
+        if not spoken_feedback:
+            spoken_feedback = 'Thank you for explaining your approach.'
+
         return {
             'overall_score': overall_score,
+            'spoken_feedback': spoken_feedback,
             'criterion_results': criterion_results,
             'gemini_model': settings.gemini_model,
             'prompt_version': PROMPT_VERSION,
@@ -264,6 +270,7 @@ The overall_score should be between 0.0 and 1.0.
         # Return uncertain evaluation on failure
         return {
             'overall_score': 0.5,
+            'spoken_feedback': 'Thank you for your response.',
             'criterion_results': [
                 {
                     'criterion_id': c.get('criterion_id', 'unknown'),
