@@ -1,6 +1,7 @@
 """Environment-backed configuration for the CareerPilot API."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Optional
 
 from pydantic import AliasChoices, Field, ConfigDict
@@ -11,7 +12,10 @@ class Settings(BaseSettings):
     """Runtime configuration loaded from environment variables or .env."""
 
     model_config = ConfigDict(
-        env_file='.env',
+        env_file=(
+            Path(__file__).resolve().parents[2] / '.env',
+            Path(__file__).resolve().parents[3] / '.env',
+        ),
         env_file_encoding='utf-8',
         extra='ignore',
         populate_by_name=True,
@@ -30,12 +34,21 @@ class Settings(BaseSettings):
         default='http://localhost:5173',
         validation_alias='FRONTEND_ORIGIN',
     )
-
-    # P4 AI Provider Configuration
-    gemini_api_key: Optional[str] = Field(default=None, validation_alias='GEMINI_API_KEY')
-    gemini_model: str = Field(default='gemini-3-flash-preview', validation_alias='GEMINI_MODEL')
-
-    elevenlabs_api_key: Optional[str] = Field(default=None, validation_alias='ELEVENLABS_API_KEY')
+    gemini_api_key: Optional[str] = Field(
+        default=None,
+        validation_alias='GEMINI_API_KEY',
+        repr=False,
+    )
+    gemini_model: str = Field(
+        default='gemini-3-flash-preview',
+        validation_alias='GEMINI_MODEL',
+        min_length=1,
+    )
+    elevenlabs_api_key: Optional[str] = Field(
+        default=None,
+        validation_alias='ELEVENLABS_API_KEY',
+        repr=False,
+    )
     elevenlabs_voice_id: str = Field(
         default='21m00Tcm4TlvDq8ikWAM',  # Rachel - professional female voice
         validation_alias='ELEVENLABS_VOICE_ID',
